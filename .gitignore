@@ -1,0 +1,15 @@
+**/bin/
+**/obj/
+dist/
+.vs/
+*.user
+*.wpix
+*.wpix.*
+*.log
+*.bak
+*.dll
+*.exe
+*.msi
+*.zip
+*.pdb
+*WindowsState/

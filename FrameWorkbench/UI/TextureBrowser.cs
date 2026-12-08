@@ -1,0 +1,303 @@
+using System.Reflection;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Microsoft.PIX;
+using Microsoft.PIX.Engine.TypeDefs;
+
+namespace FrameWorkbench;
+
+internal sealed class TextureBrowser
+{
+    private readonly GpuBaseDocument document;
+    private readonly Action<PipelineItem> select;
+    private readonly Action<PipelineItem, bool> openTab;
+    private readonly ComboBox filter = new() { Margin = new Thickness(6, 3, 6, 4), MinWidth = 110 };
+    private readonly ListBox cards = new() { BorderThickness = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Stretch };
+    private readonly TabControl groups = new() { BorderThickness = new Thickness(0) };
+    private readonly TabItem output = new() { Header = "输出" };
+    private readonly TabItem input = new() { Header = "输入" };
+    private readonly DockPanel body = new();
+    private readonly TextBlock empty = new() { Margin = new Thickness(9), TextWrapping = TextWrapping.Wrap };
+    private readonly Dictionary<PreviewKey, ImageSource?> cache = new();
+    private readonly Queue<PreviewKey> cacheOrder = new();
+    private PipelineItem[] resources = [];
+    private PixGpuResourceSlot? selected;
+    private bool dispatch;
+    private uint eventId = uint.MaxValue;
+    private int version;
+    private bool rebuilding;
+    private bool choosing;
+    private BackgroundRequest? outstanding;
+
+    private readonly record struct PreviewKey(uint Event, PixGpuResourceSlot Slot, ulong Resource, ulong View, int Format, int Modification);
+    private sealed record Card(PipelineItem Item, Image Image, TextBlock PreviewText, PreviewKey Key);
+    private sealed record StageChoice(string Name, PixPipelineStageType? Stage, bool Default = false)
+    {
+        public override string ToString() => Name;
+    }
+
+    public TextureBrowser(GpuBaseDocument document, Action<PipelineItem> select, Action<PipelineItem, bool> openTab, Action auto)
+    {
+        this.document = document;
+        this.select = select;
+        this.openTab = openTab;
+        View = new DockPanel { LastChildFill = true };
+        var reset = new Button { Content = "自动输出", Margin = new Thickness(6, 5, 6, 3), Padding = new Thickness(7, 3, 7, 3), HorizontalAlignment = HorizontalAlignment.Left };
+        reset.Click += (_, _) => { groups.SelectedItem = output; auto(); };
+        DockPanel.SetDock(reset, Dock.Top);
+        View.Children.Add(reset);
+        View.Children.Add(groups);
+        groups.Items.Add(output);
+        groups.Items.Add(input);
+        groups.SelectedItem = output;
+        groups.SelectionChanged += (_, args) =>
+        {
+            if (ReferenceEquals(args.Source, groups))
+                Rebuild();
+        };
+        filter.SelectionChanged += (_, _) => { if (!rebuilding) Rebuild(); };
+        AutomationProperties.SetName(filter, "着色器阶段");
+        AutomationProperties.SetName(cards, "当前事件的纹理和缓冲区");
+        ScrollViewer.SetHorizontalScrollBarVisibility(cards, ScrollBarVisibility.Disabled);
+        DockPanel.SetDock(filter, Dock.Top);
+        DockPanel.SetDock(empty, Dock.Top);
+        body.Children.Add(filter);
+        body.Children.Add(empty);
+        body.Children.Add(cards);
+        cards.SelectionChanged += (_, _) =>
+        {
+            if (!rebuilding && !choosing && cards.SelectedItem is ListBoxItem { Tag: Card card })
+                select(card.Item);
+        };
+        View.IsVisibleChanged += (_, _) => { if (!View.IsVisible) CancelPreview(); };
+        Rebuild();
+    }
+
+    public DockPanel View { get; }
+    public static bool IsImage(PipelineItem item) => item.ReferencePoint.EngineDesc.Type == PixGpuResourceType.PIX_GPU_RESOURCE_IMAGE;
+    public static bool IsInput(PipelineItem item) => (IsImage(item) || item.ReferencePoint.EngineDesc.Type == PixGpuResourceType.PIX_GPU_RESOURCE_BUFFER) &&
+        item.ReferencePoint.EngineSlot.Binding is PixBufferBinding.PIX_BINDING_SRV or PixBufferBinding.PIX_BINDING_SRV_FROM_DESCRIPTOR_HEAP;
+
+    public static string Name(PipelineItem item) => !string.IsNullOrWhiteSpace(item.ReferencePoint.ApiName)
+        ? item.ReferencePoint.ApiName.TrimEnd('\0') : $"资源 #{item.ReferencePoint.EngineDesc.Id}";
+
+    public static string StageName(PixPipelineStageType stage) => stage.ToString().Replace("PIX_PIPELINE_STAGE_", "");
+
+    public static string Format(PipelineItem item) => TextureFormat.FromFormatX(item.ReferencePoint.EngineDesc.FormatX).ToString();
+
+    public static string SlotName(PixGpuResourceSlot slot) => slot.Binding switch
+    {
+        PixBufferBinding.PIX_BINDING_RTV => $"RTV{slot.Index}",
+        PixBufferBinding.PIX_BINDING_BACKBUFFER => "Backbuffer",
+        PixBufferBinding.PIX_BINDING_DEPTH => "Depth",
+        PixBufferBinding.PIX_BINDING_SRV or PixBufferBinding.PIX_BINDING_SRV_FROM_DESCRIPTOR_HEAP =>
+            $"{StageName(slot.Stage.Type)} t{slot.Index}, space{slot.Space}",
+        PixBufferBinding.PIX_BINDING_UAV or PixBufferBinding.PIX_BINDING_UAV_FROM_DESCRIPTOR_HEAP =>
+            $"{StageName(slot.Stage.Type)} u{slot.Index}, space{slot.Space} · 读写",
+        _ => GpuResourceManager.GetGpuPipelineSlotName(slot)
+    };
+
+    public void SetEvent(uint next, PipelineItem[] items, bool isDispatch)
+    {
+        if (next == eventId && ReferenceEquals(items, resources) && isDispatch == dispatch)
+            return;
+        eventId = next;
+        resources = items;
+        dispatch = isDispatch;
+        Rebuild();
+    }
+
+    public void MarkSlot(PixGpuResourceSlot? slot)
+    {
+        selected = slot;
+        choosing = true;
+        try
+        {
+            cards.SelectedItem = slot.HasValue ? cards.Items.OfType<ListBoxItem>().FirstOrDefault(item =>
+                item.Tag is Card card && Helpers.AreSameGpuResourceSlot(card.Key.Slot, slot)) : null;
+        }
+        finally { choosing = false; }
+    }
+
+    private void Rebuild()
+    {
+        CancelPreview();
+        var showInputs = groups.SelectedItem == input;
+        rebuilding = true;
+        try
+        {
+            if (output.Content == body) output.Content = null;
+            if (input.Content == body) input.Content = null;
+            (showInputs ? input : output).Content = body;
+            filter.Visibility = showInputs ? Visibility.Visible : Visibility.Collapsed;
+            var choice = filter.SelectedItem as StageChoice;
+            var stage = dispatch ? PixPipelineStageType.PIX_PIPELINE_STAGE_CS : PixPipelineStageType.PIX_PIPELINE_STAGE_PS;
+            var stages = resources.Where(IsInput).Select(item => item.ReferencePoint.EngineSlot.Stage.Type).Distinct().Order();
+            StageChoice[] options = [new($"常用阶段 · {StageName(stage)}", stage, true), new("全部绑定", null),
+                .. stages.Select(type => new StageChoice(StageName(type), type))];
+            filter.ItemsSource = options;
+            filter.SelectedItem = options.FirstOrDefault(option => option == choice) ?? options[0];
+            var selectedStage = ((StageChoice)filter.SelectedItem).Stage;
+
+            var items = showInputs
+                ? resources.Where(item => IsInput(item) && (!selectedStage.HasValue || item.ReferencePoint.EngineSlot.Stage.Type == selectedStage))
+                : resources.Where(item => OutputWorkbench.OutputRank(item) != int.MaxValue);
+            cards.Items.Clear();
+            foreach (var item in items.OrderBy(item => showInputs ? (int)item.ReferencePoint.EngineSlot.Stage.Type : OutputWorkbench.OutputRank(item))
+                         .ThenBy(item => item.ReferencePoint.EngineSlot.Space).ThenBy(item => item.ReferencePoint.EngineSlot.Index))
+                cards.Items.Add(CreateCard(item));
+            empty.Text = eventId == uint.MaxValue ? "请选择事件" : showInputs ? "此阶段没有已绑定的输入纹理或缓冲区" : "此事件没有已绑定的输出";
+            empty.Visibility = cards.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            MarkSlot(selected);
+        }
+        finally { rebuilding = false; }
+    }
+
+    private ListBoxItem CreateCard(PipelineItem item)
+    {
+        var info = item.ReferencePoint;
+        var desc = info.EngineDesc;
+        var key = new PreviewKey(eventId, info.EngineSlot, desc.Id, desc.ApiRef, desc.FormatX, document.ModManager.ActiveMod?.ApplicationNumber ?? 0);
+        var image = new Image { Stretch = Stretch.Uniform };
+        bool texture = IsImage(item);
+        var caption = new TextBlock { Text = texture ? "等待预览" : "Buffer", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var layout = new StackPanel { Margin = new Thickness(3, 3, 3, 4) };
+        var preview = new Grid { Height = texture ? 76 : 26, ClipToBounds = true };
+        preview.SetResourceReference(Panel.BackgroundProperty, SystemColors.ControlLightBrushKey);
+        preview.Children.Add(image);
+        preview.Children.Add(caption);
+        layout.Children.Add(preview);
+        layout.Children.Add(new TextBlock { Text = SlotName(info.EngineSlot), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 3, 0, 0) });
+        layout.Children.Add(new TextBlock { Text = Name(item), TextTrimming = TextTrimming.CharacterEllipsis });
+        var width = desc.Image.ViewWidth > 0 ? desc.Image.ViewWidth : desc.Image.Width;
+        var height = desc.Image.ViewHeight > 0 ? desc.Image.ViewHeight : desc.Image.Height;
+        var metadata = texture ? $"{width} × {height} · {Format(item)}" : $"{desc.SizeBytes:N0} B · {Format(item)}";
+        layout.Children.Add(new TextBlock { Text = metadata, TextTrimming = TextTrimming.CharacterEllipsis, Opacity = 0.75 });
+        var card = new Card(item, image, caption, key);
+        var container = new ListBoxItem { Content = layout, Tag = card, ToolTip = $"{Name(item)} · {metadata}" };
+        AutomationProperties.SetName(container, $"{SlotName(info.EngineSlot)} {Name(item)}");
+        container.PreviewMouseLeftButtonDown += (_, _) => { if (container.IsSelected) select(item); };
+        var menu = new ContextMenu();
+        foreach (bool fixedEvent in new[] { false, true })
+        {
+            var command = new MenuItem { Header = fixedEvent ? "固定此刻" : "追踪资源", IsEnabled = item.Resource != null };
+            command.Click += (_, _) => openTab(item, fixedEvent);
+            menu.Items.Add(command);
+        }
+        container.ContextMenu = menu;
+        if (cache.TryGetValue(key, out var cached))
+            Paint(card, cached);
+        return container;
+    }
+
+    public void CancelPreview()
+    {
+        version++;
+        outstanding?.Cancel();
+    }
+
+    public async void LoadVisiblePreview()
+    {
+        if (outstanding != null || !View.IsVisible || !document.IsAnalysisRunning || document.IsClosed || eventId == uint.MaxValue)
+            return;
+        var viewport = FindScrollViewer(cards);
+        if (viewport == null)
+            return;
+        var visible = new Rect(0, 0, viewport.ActualWidth, viewport.ActualHeight);
+        Card? candidate = null;
+        foreach (ListBoxItem item in cards.Items)
+        {
+            if (item.Tag is not Card card || !IsImage(card.Item) || cache.ContainsKey(card.Key) || !item.IsVisible || item.ActualHeight <= 0 ||
+                !viewport.IsAncestorOf(item))
+                continue;
+            var bounds = item.TransformToAncestor(viewport).TransformBounds(new Rect(item.RenderSize));
+            if (visible.IntersectsWith(bounds))
+            {
+                candidate = card;
+                break;
+            }
+        }
+        if (candidate == null)
+            return;
+        int requestVersion = version;
+        ImageSource? preview = null;
+        try
+        {
+            var request = ThumbnailReplay.Create(candidate.Item, candidate.Key.Event);
+            outstanding = request;
+            document.RequestProcessor.Enqueue(request);
+            await request.Task;
+            if (requestVersion != version || document.IsClosed || !document.IsAnalysisRunning || !View.IsVisible)
+                return;
+            if (request.Result.Succeeded)
+                preview = ThumbnailReplay.GetImage(request);
+        }
+        catch (OperationCanceledException) { return; }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or TargetInvocationException or MissingMemberException or System.Runtime.InteropServices.ExternalException)
+        {
+            System.Diagnostics.Trace.TraceWarning("PIX texture preview: {0}", error.Message);
+        }
+        finally { outstanding = null; }
+        if (requestVersion != version || document.IsClosed)
+            return;
+        cache[candidate.Key] = preview;
+        cacheOrder.Enqueue(candidate.Key);
+        if (cacheOrder.Count > 128)
+            cache.Remove(cacheOrder.Dequeue());
+        Paint(candidate, preview);
+    }
+
+    private static void Paint(Card card, ImageSource? preview)
+    {
+        card.Image.Source = preview;
+        card.PreviewText.Visibility = preview == null ? Visibility.Visible : Visibility.Collapsed;
+        if (preview == null) card.PreviewText.Text = "预览不可用";
+    }
+
+    private static ScrollViewer? FindScrollViewer(DependencyObject parent)
+    {
+        if (parent is ScrollViewer scroll) return scroll;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+            if (FindScrollViewer(VisualTreeHelper.GetChild(parent, i)) is { } result) return result;
+        return null;
+    }
+
+    private static class ThumbnailReplay
+    {
+        private static readonly Type RequestType = typeof(PipelineView).Assembly.GetType("Microsoft.PIX.Requests.TextureRequest", throwOnError: true)!;
+        private static readonly PropertyInfo TextureProperty = RequestType.GetProperty("TextureObject")!;
+
+        public static BackgroundRequest Create(PipelineItem item, uint eventId)
+        {
+            var info = item.ReferencePoint;
+            var op = new PixOpViewTexture
+            {
+                Binding = info.EngineSlot.Binding, GpuResourceId = info.EngineDesc.Id, ApiObjectId = info.EngineDesc.ApiRef,
+                GpuId = eventId, Visualization = (ushort)PixVisualization.PIX_VISUALIZATION_IMAGE
+            };
+            return (BackgroundRequest)Activator.CreateInstance(RequestType, op, info.EngineDesc, info.EngineSlot, null)!;
+        }
+
+        public static ImageSource? GetImage(BackgroundRequest request)
+        {
+            if (TextureProperty.GetValue(request) is not TextureObject3 texture || texture.Descriptor.IsEmpty)
+                return null;
+            var slice = texture.SelectedSliceDesc;
+            if (slice.width <= 0 || slice.height <= 0)
+                return null;
+            var scale = Math.Min(168.0 / slice.width, 76.0 / slice.height);
+            var width = Math.Max(1, Math.Round(slice.width * scale));
+            var height = Math.Max(1, Math.Round(slice.height * scale));
+            var histogram = new HistogramParameterList();
+            histogram.Initialize(texture.SelectedSliceFormat, new(0, 0, 0, 0), new(1, 1, 1, 1));
+            var display = new RenderParameters
+            {
+                Canvas = new Size(width, height), Render = new Rect(0, 0, width, height), SourceRect = new Rect(),
+                DisplayCurve = DisplayCurve.sRGB, DisplayPurpose = DisplayPurpose.Surface, ApplyHistogram = true
+            };
+            return texture.Render(display, histogram, false, false, [0, 0, 0, 1], false, false).D3DImageSource;
+        }
+    }
+}

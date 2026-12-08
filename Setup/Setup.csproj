@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>PIX-Frame-Workbench-Setup-x64</AssemblyName>
+    <Product>PIX Frame Workbench Setup</Product>
+    <Description>Installer for the open-source PIX Frame Workbench</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net48" Version="1.0.3" PrivateAssets="all" />
+    <EmbeddedResource Include="../release.xml" LogicalName="Release.xml" />
+    <EmbeddedResource Include="$(Payload)" LogicalName="WorkbenchPayload.zip" Condition="'$(Payload)' != ''" />
+  </ItemGroup>
+  <Target Name="CheckPayload" BeforeTargets="PrepareForBuild" Condition="!Exists('$(Payload)')">
+    <Error Text="Build the setup with scripts/Build-Release.ps1 to provide its embedded tools." />
+  </Target>
+</Project>

@@ -1,0 +1,2774 @@
+{
+  "Resources": [
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "FileMenu_File",
+      "English": "File",
+      "Chinese": "文件"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "FileMenu_OpenDocument",
+      "English": "Open Document",
+      "Chinese": "打开文档（Open Document）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "FileMenu_RecentDocuments",
+      "English": "Recent Documents",
+      "Chinese": "最近打开的文档"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "FileMenu_RecentFolders",
+      "English": "Recent Folders",
+      "Chinese": "最近使用的文件夹"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "FileMenu_RecentDevices",
+      "English": "Recent Devices",
+      "Chinese": "最近使用的设备"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "FileMenu_New",
+      "English": "New",
+      "Chinese": "新建"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "FileMenu_ManageDevices",
+      "English": "Manage Devices",
+      "Chinese": "管理设备"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "FileMenu_ConvertTrace",
+      "English": "Convert ETL, Timing, or GPU Captures",
+      "Chinese": "转换 ETL、Timing 或 GPU 截帧"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "FileMenu_Exit",
+      "English": "Exit",
+      "Chinese": "退出"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "FileMenu_Output",
+      "English": "Output",
+      "Chinese": "输出"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "FileMenu_Performance",
+      "English": "PIX Performance",
+      "Chinese": "PIX 性能"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "FileMenu_Theme",
+      "English": "Theme",
+      "Chinese": "主题"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "Help",
+      "English": "Help",
+      "Chinese": "帮助"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "WelcomeTabText",
+      "English": "Welcome",
+      "Chinese": "欢迎"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "WelcomeTabToolTip",
+      "English": "Open Welcome page",
+      "Chinese": "打开欢迎页（Welcome）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "DockingLayout",
+      "English": "Layout",
+      "Chinese": "布局"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "DockingApplyLayout",
+      "English": "Apply Layout",
+      "Chinese": "应用布局"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "DockingManageLayouts",
+      "English": "Manage Layouts",
+      "Chinese": "管理布局"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "DockingNewFromTemplate",
+      "English": "New from Template",
+      "Chinese": "从模板新建"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "DockingNewTabGroup",
+      "English": "New Tab Group",
+      "Chinese": "新建选项卡组"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "DockingResetLayout",
+      "English": "Reset Layout",
+      "Chinese": "重置布局"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "DockingResetToDefault",
+      "English": "Reset to Default Template",
+      "Chinese": "恢复默认模板"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "DockingUndoLastChange",
+      "English": "Undo",
+      "Chinese": "撤销"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "OpenDocumentTitle",
+      "English": "Open Document",
+      "Chinese": "打开文档"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "OpenFile",
+      "English": "Open File",
+      "Chinese": "打开文件"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "CaptureOpenFailFmt",
+      "English": "Failed to open the capture",
+      "Chinese": "无法打开截帧"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PixMainWindowCannotOpenFileStringFormat",
+      "English": "Cannot open file {0}",
+      "Chinese": "无法打开文件 {0}"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "CaptureViewOpenCaptureLabel",
+      "English": "Open",
+      "Chinese": "打开"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "CaptureTypeLabelGpu",
+      "English": "GPU Capture",
+      "Chinese": "GPU 截帧（GPU Capture）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuCaptureSelectAnalysisDeviceDescription",
+      "English": "Select device to run analysis on",
+      "Chinese": "选择执行分析的设备"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuCaptureAnalysisAdapterSelectorDescription",
+      "English": "Select analysis adapter",
+      "Chinese": "选择用于回放和分析的 GPU"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuCaptureDocument_ConnectionLost",
+      "English": "Analysis has stopped because the connection to the analysis device was unexpectedly terminated.",
+      "Chinese": "与分析设备的连接意外断开，分析已停止。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "AnalysisStateControlStartAnalysisLabel",
+      "English": "Start Analysis",
+      "Chinese": "开始分析"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "AnalysisStateControlStopAnalysisLabel",
+      "English": "Stop Analysis",
+      "Chinese": "停止分析"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "AnalysisStateControlCancelStartAnalysisLabel",
+      "English": "Cancel Analysis",
+      "Chinese": "取消分析"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "AnalysisStateControlCancelStartAnalysisDescription",
+      "English": "Cancel starting analysis",
+      "Chinese": "取消启动分析"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "AnalysisStateControlStoppingAnalysis",
+      "English": "Analysis is stopping...",
+      "Chinese": "正在停止分析…"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "AnalysisStateControlTerminateStartAnalysisLabel",
+      "English": "Terminate and start analysis",
+      "Chinese": "终止进程并开始分析"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "AnalysisStateControlTerminateStartAnalysisDescription",
+      "English": "Terminate any processes and start analysis on the current document",
+      "Chinese": "终止相关进程并开始分析当前文档"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "StartAnalysisAlreadyRunning",
+      "English": "Analysis is already running",
+      "Chinese": "分析已在运行"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "StartAnalysisInvalidState",
+      "English": "Invalid state to start analysis",
+      "Chinese": "当前状态无法开始分析"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "StopAnalysisFailed",
+      "English": "Analysis has stopped, but an error has occurred.",
+      "Chinese": "分析已停止，但停止过程中发生错误。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "AnalysisFailedWithException",
+      "English": "An error occurred during analysis: {0}",
+      "Chinese": "分析出错：{0}"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "AnalysisStateRunningWithoutTimingSuffix",
+      "English": "to collect timing data",
+      "Chinese": "采集计时数据"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListAddColumnToSortDescription",
+      "English": "Add this column to sort",
+      "Chinese": "将此列加入排序"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListClearColumnSortsDescription",
+      "English": "Clear (sort by Queue ID)",
+      "Chinese": "清除排序（按队列 ID 排序）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListCloseSearchBarDescription",
+      "English": "Close search",
+      "Chinese": "关闭搜索"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListCollectTimingDataLabel",
+      "English": "Collect Timing Data",
+      "Chinese": "采集计时"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListEditEventPathDescription",
+      "English": "Edit Event Path (Alt+D)",
+      "Chinese": "编辑事件路径（Alt+D）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListEnginesDescription",
+      "English": "Engines",
+      "Chinese": "选择事件列表显示的 GPU 命令队列"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListExcludeNonGpuItemsDescription",
+      "English": "Exclude non-GPU work items",
+      "Chinese": "只显示 GPU 工作项，隐藏队列中的非 GPU 工作项"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListFilterDefaultText",
+      "English": "Search",
+      "Chinese": "搜索事件名"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListFindNextDescription",
+      "English": "Find Next (F3)",
+      "Chinese": "查找下一个（F3）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListFindPreviousDescription",
+      "English": "Find Previous (Shift+F3)",
+      "Chinese": "查找上一个（Shift+F3）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListFlatViewModeLabel",
+      "English": "Flat",
+      "Chinese": "平铺"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListGoToNextSelectedEventDescription",
+      "English": "Forward to next selected event (Ctrl+Right)",
+      "Chinese": "前进到下一处选中过的事件（Ctrl+Right）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListGoToPreviousSelectedEventDescription",
+      "English": "Back to previously selected event (Ctrl+Left)",
+      "Chinese": "返回上一处选中过的事件（Ctrl+Left）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListKeepFiltersInSync",
+      "English": "Keep event list filters in sync",
+      "Chinese": "同步事件列表的筛选条件"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListLimitExceededMessage",
+      "English": "Data limit exceeded, showing first {0:N0} items",
+      "Chinese": "超出数据上限，仅显示前 {0:N0} 项"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListRefreshAllColumnsLabel",
+      "English": "Refresh All",
+      "Chinese": "全部刷新"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListRefreshColumnLabel",
+      "English": "Refresh",
+      "Chinese": "刷新"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListRemoveColumnFromSortDescription",
+      "English": "Remove this column from sort",
+      "Chinese": "从排序中移除此列"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListRemoveColumnLabel",
+      "English": "Remove",
+      "Chinese": "移除"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListSearchLabel",
+      "English": "Search",
+      "Chinese": "搜索"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListSelectEvent",
+      "English": "Select a valid event from the Events tab",
+      "Chinese": "请在事件（Events）面板选中一个有效事件，详情面板会随选择更新。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListSortByThisColumnOnlyDescription",
+      "English": "Sort by this column only",
+      "Chinese": "仅按此列排序"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListSortLabel",
+      "English": "Sort",
+      "Chinese": "排序"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListStatisticsDescription",
+      "English": "Show column statistics",
+      "Chinese": "显示列统计（Statistics）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListStatisticsLabel",
+      "English": "Statistics",
+      "Chinese": "统计"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListTreeViewModeLabel",
+      "English": "Tree",
+      "Chinese": "树形"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListUnsupportedViewDescription",
+      "English": "This view is not supported for this document.",
+      "Chinese": "此文档不支持当前视图。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListViewModeDescription",
+      "English": "Toggle between displaying hierarchy vs. flat list",
+      "Chinese": "切换树形与平铺列表。树形保留事件层级，平铺便于逐条浏览和排序。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventListWarningStaleCounters",
+      "English": "Counter values are stale due to an applied edit. Right-click the column header to refresh",
+      "Chinese": "应用修改后，计数器值已过期。右键单击列标题以刷新。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventList_GoToGpuId_DialogLabel",
+      "English": "Set Global ID:",
+      "Chinese": "输入全局 ID："
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventList_GoToGpuId_DialogTitle",
+      "English": "Go To Global ID",
+      "Chinese": "转到全局 ID（Global ID）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventList_GoToGpuId_NotFound",
+      "English": "Global ID not found.",
+      "Chinese": "找不到该全局 ID。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventList_GotoDialogEventNotFound",
+      "English": "Event not found.",
+      "Chinese": "找不到该事件。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventList_GotoDialogExtraHelp",
+      "English": "(Use Ctrl+Shift+G to jump to Global ID)",
+      "Chinese": "（按 Ctrl+Shift+G 可跳转到全局 ID）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventList_GotoDialogLabel",
+      "English": "Set Queue ID:",
+      "Chinese": "输入队列 ID："
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventList_GotoDialogTitle",
+      "English": "Go To Event",
+      "Chinese": "转到事件（Go To Event）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "EventDetailsViewName",
+      "English": "Event Details",
+      "Chinese": "事件详情（Event Details）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "SelectGPUEventFromEventList",
+      "English": "Please select a GPU event in the events list.",
+      "Chinese": "请在事件列表选择一个 GPU 事件。管线和资源详情会随所选事件更新。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "FilterBarDefaultWatermarkText",
+      "English": "Filter",
+      "Chinese": "筛选"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ClearFiltersLabel",
+      "English": "Clear Filters",
+      "Chinese": "清除筛选"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "Counters",
+      "English": "Counters",
+      "Chinese": "计数器"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "CannotReplaceReadOnlyCounterSetFmt",
+      "English": "The counter set '{0}' is read-only and cannot be replaced.",
+      "Chinese": "计数器集“{0}”为只读，无法替换。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ConfirmDeleteCounterSetFmt",
+      "English": "Are you sure you want to delete the counter set '{0}'?",
+      "Chinese": "确定删除计数器集“{0}”吗？"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "CopyOfCounterSetFmt",
+      "English": "Copy of {0}",
+      "Chinese": "{0} 的副本"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "CounterSetFileNameFilter",
+      "English": "Counter Set Files (*.xml)|*.xml",
+      "Chinese": "计数器集 (*.xml)|*.xml"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "FailedToExportCounterSets",
+      "English": "Failed to export counter sets.",
+      "Chinese": "无法导出计数器集。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "FailedToImportCounterSets",
+      "English": "Failed to import counter sets.",
+      "Chinese": "无法导入计数器集。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "InvalidCounterSetFileFormat",
+      "English": "The specified file is not in the correct format.",
+      "Chinese": "所选文件的格式无效。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "OpenCounterSet",
+      "English": "Open Counter Set",
+      "Chinese": "打开计数器集"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "SaveCounterSet",
+      "English": "Save Counter Set",
+      "Chinese": "保存计数器集"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ReplaceExistingCounterSetFmt",
+      "English": "There is already a counter set named '{0}'.  Do you want to replace it with this one?",
+      "Chinese": "已存在名为“{0}”的计数器集。要替换它吗？"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "SaveCounterSetPromptFmt",
+      "English": "Do you want to save the changes you have made to counter set '{0}'?",
+      "Chinese": "要保存对计数器集“{0}”的修改吗？"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "SignalWaitArrowsDisplay",
+      "English": "Signal/Wait Arrows Display",
+      "Chinese": "Signal/Wait 箭头显示"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "SignalArrowsDescription",
+      "English": "Select when to show Signal/Wait Arrows and reserve space in GPU lanes for them",
+      "Chinese": "设置何时显示 Signal/Wait 同步箭头。时间线会为这些箭头预留空间。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ExcudeSameQueueLabel",
+      "English": "Exclude Same Queue",
+      "Chinese": "隐藏同队列箭头"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ExcludeSameQueueToolTip",
+      "English": "Show only Cross Queue arrows; exclude Same Queue",
+      "Chinese": "仅显示跨队列的 Signal/Wait 同步箭头。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "FenceArrowDisplayModeLimitedAtX",
+      "English": "(limited at {0})",
+      "Chinese": "（上限 {0}）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShowingXArrowsInView",
+      "English": "Showing {0} arrows in view",
+      "Chinese": "当前视图显示 {0} 个箭头"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "RefreshTimeline",
+      "English": "Refresh Timeline",
+      "Chinese": "刷新时间线"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TimelineContextMenuItem_ZoomIn",
+      "English": "Zoom _In",
+      "Chinese": "放大（_I）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TimelineContextMenuItem_ZoomOut",
+      "English": "Zoom _Out",
+      "Chinese": "缩小（_O）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TimelineContextMenuItem_ZoomToAll",
+      "English": "Zoom To _All",
+      "Chinese": "缩放到全部（_A）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TimelineContextMenuItem_ZoomToSelection",
+      "English": "Zoom To _Selection",
+      "Chinese": "缩放到选定范围（_S）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TimelineGraphCopyData",
+      "English": "Copy Graph Data",
+      "Chinese": "复制图表数据"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TimelineGraphShowAll",
+      "English": "Show All",
+      "Chinese": "显示全部"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TimelineGraphShowGraphed",
+      "English": "Graphed Only",
+      "Chinese": "仅显示已绘制项"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TimingDataDurationMilliseconds",
+      "English": "Duration: {0:N3} ms",
+      "Chinese": "耗时：{0:N3} ms"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TimingDataEstimatedDuration",
+      "English": "Estimated Duration: {0}",
+      "Chinese": "估算耗时：{0}"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "LanesControlZoomSelectedEvents",
+      "English": "Zoom to Selected Events",
+      "Chinese": "缩放到所选事件"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "SelectedEvent",
+      "English": "Selected Event",
+      "Chinese": "所选事件"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "SelectedEventInTimeline",
+      "English": "Selected Event to Timeline",
+      "Chinese": "在时间线中定位所选事件"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "SelectedRangeInTimeline",
+      "English": "Selected Range to Timeline",
+      "Chinese": "在时间线中定位所选范围"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ZoomTimelineViewToThisEvents",
+      "English": "Zoom Timeline View to This Event",
+      "Chinese": "将时间线缩放到此事件"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ZoomTimelineViewToSelectedRange",
+      "English": "Zoom Timeline View to Selected Range",
+      "Chinese": "将时间线缩放到所选范围"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryApiNameColumnLabel",
+      "English": "Name",
+      "Chinese": "名称"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryEventColumnLabel",
+      "English": "Event",
+      "Chinese": "事件"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryGlobalIdColumnLabel",
+      "English": "Global ID",
+      "Chinese": "全局 ID"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelBindingDescription",
+      "English": "Binding",
+      "Chinese": "绑定（Binding）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelDifferentStateDescription",
+      "English": "Different state",
+      "Chinese": "不同的资源状态"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelEqualStateDescription",
+      "English": "Equal state",
+      "Chinese": "相同的资源状态"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelFilterByBindingDescription",
+      "English": "Filter by binding stage",
+      "Chinese": "按资源绑定的管线阶段筛选"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelFilterByBindingLabel",
+      "English": "Binding",
+      "Chinese": "绑定"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelFilterByQueueDescription",
+      "English": "Filter by queue",
+      "Chinese": "按使用资源的 GPU 命令队列筛选"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelFilterByQueueLabel",
+      "English": "Queue",
+      "Chinese": "队列"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelFilterByResourceDescription",
+      "English": "Filter by resource properties",
+      "Chinese": "按资源名称、类型等资源属性筛选"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelFilterByResourceLabel",
+      "English": "Filter by Resource",
+      "Chinese": "按资源筛选"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelFilterByResourceStateDescription",
+      "English": "Filter by resource state",
+      "Chinese": "按访问资源时的状态筛选"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelFilterByResourceStateLabel",
+      "English": "State",
+      "Chinese": "状态"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelFilterBySlotDescription",
+      "English": "Filter by slot (binding) properties",
+      "Chinese": "按绑定槽位属性筛选"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelFilterBySlotLabel",
+      "English": "Filter by Slot",
+      "Chinese": "按槽位筛选"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelFilterShowBarriersDescription",
+      "English": "Show or hide resource barriers",
+      "Chinese": "显示或隐藏资源屏障（Resource Barriers）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelFilterShowBarriersLabel",
+      "English": "Barriers",
+      "Chinese": "屏障"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelIsNext",
+      "English": "The currently selected event is before this item",
+      "Chinese": "当前选中事件在此项之前"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelIsPrev",
+      "English": "The currently selected event is after this item",
+      "Chinese": "当前选中事件在此项之后"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelNextBinding",
+      "English": "Go to next binding ('B' + Down)",
+      "Chinese": "转到下一处绑定（B + Down）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelNextDifferentState",
+      "English": "Go to next event with different state ('D' + Down)",
+      "Chinese": "转到下一处不同状态的事件（D + Down）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelNextEqualState",
+      "English": "Go to next event with same state ('S' + Down)",
+      "Chinese": "转到下一处相同状态的事件（S + Down）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelNextRead",
+      "English": "Go to next read ('R' + Down)",
+      "Chinese": "转到下一次读取（R + Down）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelNextWrite",
+      "English": "Go to next write ('W' + Down)",
+      "Chinese": "转到下一次写入（W + Down）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelPreviousBinding",
+      "English": "Go to previous binding ('B' + Up)",
+      "Chinese": "转到上一处绑定（B + Up）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelPreviousDifferentState",
+      "English": "Go to previous event with different state ('D' + Up)",
+      "Chinese": "转到上一处不同状态的事件（D + Up）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelPreviousEqualState",
+      "English": "Go to previous event with same state ('S' + Up)",
+      "Chinese": "转到上一处相同状态的事件（S + Up）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelPreviousRead",
+      "English": "Go to previous read ('R' + Up)",
+      "Chinese": "转到上一次读取（R + Up）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelPreviousWrite",
+      "English": "Go to previous write ('W' + Up)",
+      "Chinese": "转到上一次写入（W + Up）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelReadDescription",
+      "English": "Read",
+      "Chinese": "读取（Read）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryPanelWriteDescription",
+      "English": "Write",
+      "Chinese": "写入（Write）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryQueueColumnLabel",
+      "English": "Queue",
+      "Chinese": "队列"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceHistoryResourceIdColumnLabel",
+      "English": "Resource ID",
+      "Chinese": "资源 ID"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ResourceHistory",
+      "English": "Get resource history",
+      "Chinese": "查看资源历史（Resource History）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "RefreshResourceHistory",
+      "English": "Refresh resource history",
+      "Chinese": "刷新资源历史"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "OpenResourceViewer",
+      "English": "Open in resource viewer",
+      "Chinese": "在资源查看器（Resource Viewer）中打开"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ViewPanelGpuResourceHistoryPanel",
+      "English": "Resource History",
+      "Chinese": "资源历史（Resource History）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineStateViewDetailsHeader",
+      "English": "Details",
+      "Chinese": "详情"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineStateViewGlobalIdHeader",
+      "English": "Global ID",
+      "Chinese": "全局 ID"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineStateViewNameHeader",
+      "English": "Name",
+      "Chinese": "名称"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineStateViewNoGpuIds",
+      "English": "No selected State Object/Unused by any Global ID",
+      "Chinese": "未选择状态对象，或没有任何全局 ID 使用该对象。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineStateViewTypeHeader",
+      "English": "Type",
+      "Chinese": "类型"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ViewPanelPipelineStateDetailsPanel",
+      "English": "Details",
+      "Chinese": "详情（Details）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ViewPanelPipelineStateHistoryPanel",
+      "English": "History",
+      "Chinese": "历史（History）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ViewPanelPipelineStatesListPanel",
+      "English": "State Object List",
+      "Chinese": "状态对象列表"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ViewPanelPipelineListPanel",
+      "English": "Resources List",
+      "Chinese": "资源列表"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelApiNameDescription",
+      "English": "Show resource API names if available",
+      "Chinese": "显示可用的 API 资源名称"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelApiNameLabel",
+      "English": "API Name",
+      "Chinese": "API 名"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelAutoDescription",
+      "English": "Show all available names (Slot : API : Shader)",
+      "Chinese": "显示所有可用名称（槽位 : API : 着色器）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelAutoLabel",
+      "English": "Auto",
+      "Chinese": "自动"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelDisplayedResourcesLabel",
+      "English": "Displayed Resources",
+      "Chinese": "显示资源"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelDynamicallyIndexedDescription",
+      "English": "Resources dynamically indexed in shader code",
+      "Chinese": "着色器代码中使用动态索引访问的资源"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelDynamicallyIndexedLabel",
+      "English": "Dynamically Indexed",
+      "Chinese": "动态索引"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelInvalidDescription",
+      "English": "Resources with malformed descriptors",
+      "Chinese": "描述符格式有误的资源"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelInvalidLabel",
+      "English": "Invalid",
+      "Chinese": "无效"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelLegendDescription",
+      "English": "Depending on the resources selected to be shown, the resource names may be colored. Listed below are the meanings of the various colors",
+      "Chinese": "颜色表示资源的引用和绑定状态。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelLegendLabel",
+      "English": "Legend",
+      "Chinese": "图例"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelNotBoundDescription",
+      "English": "Resources not bound to the pipeline",
+      "Chinese": "未绑定到当前管线的资源"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelNotBoundLabel",
+      "English": "Not Bound",
+      "Chinese": "未绑定"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelRefreshDescription",
+      "English": "Refresh resource list",
+      "Chinese": "刷新当前选中事件的资源列表"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelResourceNamesDescription",
+      "English": "Specify how resources should be named in the resource list",
+      "Chinese": "选择资源列表中的名称来源"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelResourceNamesLabel",
+      "English": "Resource Names",
+      "Chinese": "资源名称"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelResourcesAllDescription",
+      "English": "Show all resources, including those that are bound to the pipeline but not referenced by the GPU",
+      "Chinese": "显示所有资源，包括已绑定但 GPU 未引用的资源"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelResourcesAllLabel",
+      "English": "All",
+      "Chinese": "全部"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelResourcesDynamicallyIndexedDescription",
+      "English": "Show only dynamically indexed resources (available in Shader Model 5.1)",
+      "Chinese": "仅显示使用动态索引的资源（Shader Model 5.1）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelResourcesDynamicallyIndexedLabel",
+      "English": "Dynamically Indexed",
+      "Chinese": "动态索引"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelResourcesReferencedDescription",
+      "English": "Hide resources bound to the pipeline but not referenced by the GPU",
+      "Chinese": "隐藏管线中已绑定但 GPU 未引用的资源"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelResourcesReferencedLabel",
+      "English": "Referenced",
+      "Chinese": "已引用"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelShaderNameDescription",
+      "English": "Show resource shader names if available",
+      "Chinese": "显示可用的着色器资源名称"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelShaderNameLabel",
+      "English": "Shader Name",
+      "Chinese": "着色器名"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelSlotNameDescription",
+      "English": "Show resource slot names if available",
+      "Chinese": "显示可用的资源槽位名称"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelSlotNameLabel",
+      "English": "Slot Name",
+      "Chinese": "槽位名"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelUnreferencedDescription",
+      "English": "Resources not referenced by the GPU",
+      "Chinese": "GPU 未引用的资源"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineListPanelUnreferencedLabel",
+      "English": "Unreferenced",
+      "Chinese": "未引用"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineStage",
+      "English": "Stage",
+      "Chinese": "阶段"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineStageAPIParameters",
+      "English": "API Parameters",
+      "Chinese": "API 参数"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineStageAS",
+      "English": "Amplification Shader",
+      "Chinese": "放大着色器"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineStageCS",
+      "English": "Compute Shader",
+      "Chinese": "计算着色器"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineStageDS",
+      "English": "Domain Shader",
+      "Chinese": "域着色器"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineStageGS",
+      "English": "Geometry Shader",
+      "Chinese": "几何着色器"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineStageGlobalState",
+      "English": "Pipeline State",
+      "Chinese": "管线状态（Pipeline State）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineStageHS",
+      "English": "Hull Shader",
+      "Chinese": "外壳着色器"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineStageIA",
+      "English": "Input Assembler",
+      "Chinese": "输入装配"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineStageMS",
+      "English": "Mesh Shader",
+      "Chinese": "网格着色器"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineStageOM",
+      "English": "Output Merger",
+      "Chinese": "输出合并"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineStagePS",
+      "English": "Pixel Shader",
+      "Chinese": "像素着色器"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineStageRS",
+      "English": "Rasterizer",
+      "Chinese": "光栅化"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineStageSO",
+      "English": "Stream Output",
+      "Chinese": "流输出"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineStageVS",
+      "English": "Vertex Shader",
+      "Chinese": "顶点着色器"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PipelineStageShaderTables",
+      "English": "Shader Tables",
+      "Chinese": "着色器表"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PixelHistoryView_EmptyHistoryText",
+      "English": "The selected pixel has no history (never rendered).",
+      "Chinese": "此像素没有历史记录，未被渲染。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PixelHistoryView_InstructionText",
+      "English": "Ctrl + left click on a render target or texture to generate pixel history.",
+      "Chinese": "按住 Ctrl 并左键单击渲染目标或纹理上的像素，即可生成像素历史（Pixel History）。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "RefreshPixelHistory",
+      "English": "Refresh pixel history",
+      "Chinese": "刷新像素历史"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TextureViewerPixelDetailsActions",
+      "English": "Actions",
+      "Chinese": "操作"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TextureViewerPixelDetailsChannelsLabel",
+      "English": "Channels",
+      "Chinese": "通道"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TextureViewerPixelDetailsCoordinates",
+      "English": "Coordinates",
+      "Chinese": "坐标"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TextureViewerPixelDetailsDebugPixel",
+      "English": "Debug Pixel",
+      "Chinese": "调试像素（Debug Pixel）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TextureViewerPixelDetailsHexadecimalDescription",
+      "English": "Display channel values in hexadecimal",
+      "Chinese": "以十六进制显示通道值"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TextureViewerPixelDetailsPixelHistory",
+      "English": "Pixel History",
+      "Chinese": "像素历史（Pixel History）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TextureViewerPixelDetailsZoom",
+      "English": "Zoom",
+      "Chinese": "缩放"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TextureViewerSave",
+      "English": "Export",
+      "Chinese": "导出"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TextureViewerSaveRawData",
+      "English": "Export Subresource Raw Data...",
+      "Chinese": "导出子资源原始数据…"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TextureViewerSaveRawResourceAsDds",
+      "English": "Export Whole Resource to DDS...",
+      "Chinese": "将整个资源导出为 DDS…"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TextureViewerSaveViewAsImage",
+      "English": "Save This View as Image...",
+      "Chinese": "将此视图保存为图像…"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TextureViewerUVAtlasDetailsBuffer",
+      "English": "Buffer",
+      "Chinese": "缓冲区"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TextureViewerUVAtlasDetailsFormat",
+      "English": "Format",
+      "Chinese": "格式"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TextureViewerUVAtlasDetailsLine",
+      "English": "Line",
+      "Chinese": "线条"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TextureViewerUVAtlasDetailsMeshColor",
+      "English": "UV Mesh Color",
+      "Chinese": "UV 网格颜色"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TextureViewerUVAtlasDetailsOffsetDescription",
+      "English": "Byte offset from beginning of the buffer",
+      "Chinese": "从缓冲区起点计的字节偏移"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TextureViewerUVAtlasDetailsOffsetLabel",
+      "English": "Offset",
+      "Chinese": "偏移"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "TextureViewerUVAtlasVSStreamOptions",
+      "English": "Vertex Shader Stream Options",
+      "Chinese": "顶点着色器流选项"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ViewPanelTextureViewerPixelDetails",
+      "English": "Pixel Details",
+      "Chinese": "像素详情（Pixel Details）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ViewPanelBufferFormatEditorPanel",
+      "English": "Buffer Format",
+      "Chinese": "缓冲区格式"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ViewPanelShaderInfoPanel",
+      "English": "Shader Info",
+      "Chinese": "着色器信息（Shader Info）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ViewPanelShaderOptionsPanel",
+      "English": "Options",
+      "Chinese": "着色器选项"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ViewPanelShaderReferenceListPanel",
+      "English": "Shader Usage",
+      "Chinese": "着色器用法"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ViewPanelShaderSourcesPanel",
+      "English": "Sources",
+      "Chinese": "源代码"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ViewPanelShaderTextNodeListPanel",
+      "English": "Shader Sources",
+      "Chinese": "着色器源代码"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ViewPanelShaderAnalysisDisasmDetailsPanel",
+      "English": "Shader Info",
+      "Chinese": "着色器信息（Shader Info）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ViewPanelShaderAnalysisDisasmOptionsPanel",
+      "English": "Options",
+      "Chinese": "选项"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ViewPanelShaderAnalysisErrorsPanel",
+      "English": "Errors",
+      "Chinese": "错误"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ViewPanelShaderAnalysisRevisionsPanel",
+      "English": "Revisions",
+      "Chinese": "修订版本"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ViewPanelShaderAnalysisSourcePerfPanel",
+      "English": "Functions",
+      "Chinese": "函数（Functions）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ViewPanelShaderAnalysisTimelinePanel",
+      "English": "Timeline",
+      "Chinese": "时间线（Timeline）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ViewPanelShaderAnalysisVariablesPanel",
+      "English": "Variables",
+      "Chinese": "变量"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderDebug_NoSelectionMessage",
+      "English": "Select a shader to view source.",
+      "Chinese": "选择着色器以查看源代码。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderDebuggingNotRunning",
+      "English": "No active debugging session",
+      "Chinese": "当前没有活动的调试会话"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderDebuggingNoContextMsg",
+      "English": "Use the Open Debugger command on a shader or an output (pixel, vertex, etc.) to set context for the debugger.",
+      "Chinese": "在着色器或像素、顶点等输出上使用“打开调试器”（Open Debugger）来选择调试对象。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderDebuggingStartingMsg",
+      "English": "Please wait, starting debug session...",
+      "Chinese": "正在启动调试会话…"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "NewFileTypeShaderAnalysisCompute",
+      "English": "Shader Explorer (Compute)",
+      "Chinese": "着色器浏览器（Shader Explorer，计算）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "NewFileTypeShaderAnalysisGraphics",
+      "English": "Shader Explorer (Graphics)",
+      "Chinese": "着色器浏览器（Shader Explorer，图形）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "NewFileTypeShaderAnalysisMesh",
+      "English": "Shader Explorer (Mesh)",
+      "Chinese": "着色器浏览器（Shader Explorer，网格）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "AnalysisStateCancelling",
+      "English": "Analysis is being cancelled...",
+      "Chinese": "正在取消分析…"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "AnalysisStateNotRunningLink",
+      "English": "Click here",
+      "Chinese": "单击此处"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "AnalysisStateNotRunningSuffix",
+      "English": "to start analysis and collect timing data",
+      "Chinese": "开始分析并采集计时数据"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "AnalysisStateRunningWithoutTimingLink",
+      "English": "Click here",
+      "Chinese": "单击此处"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "AnalysisStateStartingLink",
+      "English": "click here",
+      "Chinese": "单击此处"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "AnalysisStateStartingPrefix",
+      "English": "Analysis is starting,",
+      "Chinese": "正在启动分析，"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "AnalysisStateStartingSuffix",
+      "English": "to cancel",
+      "Chinese": "取消"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "DataCollectedDuringTimingPassFalse",
+      "English": "This data was NOT collected in the same playback as timing data and may not directly correlate to other data displayed. This can occur when the GPU plugin does not support collecting all profiling data in the same playback as timing data, which can result in slight variances across playbacks",
+      "Chinese": "此数据与计时数据来自不同轮次的回放，可能无法直接对照。GPU 插件可能无法在同一轮回放中采集全部性能数据，多次回放的结果也可能略有差异。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "DataCollectedDuringTimingPassTrue",
+      "English": "This data was collected in the same playback as timing data and can be correlated directly with timing data and other data collected at the same time",
+      "Chinese": "此数据与计时数据来自同一轮回放，可以直接对照。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PowerStateFallbackDefaultDescription",
+      "English": "Doesn't set any special power state",
+      "Chinese": "使用默认 GPU 电源状态"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PowerStateFallbackDefaultName",
+      "English": "Default State",
+      "Chinese": "默认电源状态"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PowerStateFallbackStableDescription",
+      "English": "Uses D3D12's SetStablePowerState() API during playback",
+      "Chinese": "回放时调用 D3D12 的 SetStablePowerState() API。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PowerStateFallbackStableName",
+      "English": "Stable Power State",
+      "Chinese": "稳定电源状态"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GatherAccessedResources",
+      "English": "Gather Accessed Resources",
+      "Chinese": "收集已访问的资源"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GatherAccessedResourcesTooltip",
+      "English": "Gather shader accessed resources (eg. via dynamic indexing) for the entire GPU capture. ",
+      "Chinese": "收集整个 GPU 截帧中着色器访问过的资源，包括通过动态索引访问的资源。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "RegatherAccessedResources",
+      "English": "Regather Accessed Resources",
+      "Chinese": "重新收集已访问的资源"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "HistoryButtonLabel",
+      "English": "History",
+      "Chinese": "历史"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ResourceShowPriorStateLabel",
+      "English": "Show Prior",
+      "Chinese": "显示执行前"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolExportActionText",
+      "English": "Profile Pipeline",
+      "Chinese": "分析管线性能"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolExportActionDescription",
+      "English": "Profile the shader pipeline with Shader Explorer",
+      "Chinese": "用着色器浏览器（Shader Explorer）分析当前事件的着色器管线。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "OpenInDebugger",
+      "English": "Open in Debugger",
+      "Chinese": "在调试器中打开（Open in Debugger）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "RefreshResource",
+      "English": "Refresh resource",
+      "Chinese": "刷新资源"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "VariableRateShadingBannerMessage",
+      "English": "This capture uses Variable Rate Shading. Results shown here may not be accurate for VRS-rendered draws.",
+      "Chinese": "此截帧使用了可变速率着色（VRS）。对使用 VRS 渲染的绘制调用，像素历史结果可能不准确。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolCollectLiveData",
+      "English": "Collect Live Profiling",
+      "Chinese": "采集实时性能数据"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolCollectLiveDataCancel",
+      "English": "Cancel Collection",
+      "Chinese": "取消采集"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolCollectLiveDataCollected",
+      "English": "Live profiling data has been successfully collected and will be included with the exported data",
+      "Chinese": "已采集实时性能数据，将随导出的数据一起保存。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolCollectLiveDataDescription",
+      "English": "Collect live profiling data to measure how this pipeline's shaders perform on the current GPU. The results are included with the exported data",
+      "Chinese": "在当前 GPU 上测量此管线的着色器性能，结果会随数据一起导出。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolCollectLiveDataFailedFmt",
+      "English": "Live profiling failed: {0}",
+      "Chinese": "实时性能采集失败：{0}"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolCollectLiveDataInProgress",
+      "English": "Collecting live profiling data...",
+      "Chinese": "正在采集实时性能数据…"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolCollectLiveDataNoSamples",
+      "English": "Live profiling succeeded but no instruction samples were collected",
+      "Chinese": "实时性能采集完成，但未采集到指令样本。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolCollectLiveDataNoSamplesGuidance",
+      "English": "The event may not have done sufficient GPU work to produce any samples. Try collecting again or profiling an event with more GPU work",
+      "Chinese": "该事件的 GPU 工作量可能不足以产生样本。请重试，或选择 GPU 工作量更大的事件。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolCollectLiveDataUnsupported",
+      "English": "Live shader profiling is not available for the analysis adapter. Static shader profiling is still available using Shader Explorer",
+      "Chinese": "当前分析用 GPU 不支持实时着色器性能采集。仍可在着色器浏览器（Shader Explorer）中进行静态分析。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolCollectLiveDataUnsupportedReasonPrefix",
+      "English": "Reason:",
+      "Chinese": "原因："
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolCompareDisassembly",
+      "English": "Compare Disassembly",
+      "Chinese": "比较反汇编"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolCompile",
+      "English": "Compile",
+      "Chinese": "编译"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolCompileRequired",
+      "English": "Compile this revision to generate static profiling data",
+      "Chinese": "编译此修订版本以生成静态性能分析数据。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolCompilerConfiguration",
+      "English": "Compiler Configuration",
+      "Chinese": "编译器配置"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolDisassembly",
+      "English": "Disassembly",
+      "Chinese": "反汇编"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolDocumentName",
+      "English": "Shader Explorer",
+      "Chinese": "着色器浏览器（Shader Explorer）"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolErrorLocation",
+      "English": "Location",
+      "Chinese": "位置"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolErrorSource",
+      "English": "Source",
+      "Chinese": "来源"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolErrorStage",
+      "English": "Stage",
+      "Chinese": "阶段"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolErrorText",
+      "English": "Error",
+      "Chinese": "错误"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolExport",
+      "English": "Open in Shader Explorer",
+      "Chinese": "在着色器浏览器（Shader Explorer）中打开"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolExportDialogTitle",
+      "English": "Profile Shader Pipeline",
+      "Chinese": "分析着色器管线性能"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolExportFailFmt",
+      "English": "Failed to export data: {0}",
+      "Chinese": "无法导出数据：{0}"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolExportInProgress",
+      "English": "Exporting data...",
+      "Chinese": "正在导出数据…"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolExportInvalidProgramType",
+      "English": "Only Compute, Graphics, and Mesh pipelines are supported at this time",
+      "Chinese": "当前支持计算、图形和网格管线。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolExportMissingDebugInfo",
+      "English": "Shader debug info must be available for each shader in the pipeline",
+      "Chinese": "管线中的每个着色器都需要可用的调试信息。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolExportNewProject",
+      "English": "<New Project>",
+      "Chinese": "<新建项目>"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolExportToProjectFail",
+      "English": "Failed to export the pipeline into the project",
+      "Chinese": "无法将管线导出到项目"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolGoToCorrelatedInstruction",
+      "English": "Go to first correlated instruction",
+      "Chinese": "转到第一个关联的指令"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolGoToMaxInstructionCostDescription",
+      "English": "Go to a maximum-cost instruction. Click again to cycle through maximum-cost instructions.",
+      "Chinese": "转到耗时最高的指令，重复单击可在这些指令间循环。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolGoToMaxInstructionCostTitle",
+      "English": "Go to Max Cost",
+      "Chinese": "转到耗时最高的指令"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolGoToMaxRegisterPressureDescription",
+      "English": "Go to a maximum-pressure region for the selected register type. Click again to cycle through maximum-pressure regions.",
+      "Chinese": "转到寄存器压力最大的区域，重复单击可在这些区域间循环。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolGoToMaxRegisterPressureTitle",
+      "English": "Go to Max Register Pressure",
+      "Chinese": "转到寄存器压力最大的区域"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceTableRefreshDueToEditDescription",
+      "English": "Resource table needs to be refreshed to take account of Shader Edits or other changes. Hit the Refresh button to update the table.",
+      "Chinese": "着色器编辑等操作已改变资源。请单击刷新以更新资源表。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceTableResourceTypeDescription",
+      "English": "Specify resource type to view",
+      "Chinese": "选择资源表中显示的资源类型"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuResourceTableUnboundResourcesDescription",
+      "English": "Show all resources that are referenced but not bound",
+      "Chinese": "显示已引用但未绑定的资源"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "PDBMissingName",
+      "English": "PDB Missing",
+      "Chinese": "缺少 PDB"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderSourceTitle",
+      "English": "Source",
+      "Chinese": "源代码"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderSourcesHeader",
+      "English": "Sources",
+      "Chinese": "源代码"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderOptionsGpuInstructionsTitle",
+      "English": "GPU Instructions",
+      "Chinese": "GPU 指令"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderToolCompilerOptions",
+      "English": "Compiler Options",
+      "Chinese": "编译器选项"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShaderManager_FailToLoadShaderSource",
+      "English": "Source Unavailable",
+      "Chinese": "无法加载源代码"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "LoadingShaderSourcesMsg",
+      "English": "Loading all shader sources in the capture...",
+      "Chinese": "正在加载截帧中的所有着色器源代码…"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuInstructionInlineSourceDescription",
+      "English": "Display source code inline with corresponding GPU instructions",
+      "Chinese": "将源代码显示在对应的 GPU 指令旁。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "GpuInstructionInlineSourceTitle",
+      "English": "Inline Source:",
+      "Chinese": "内联源代码："
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ShowInlineSourceMsg",
+      "English": "Show inline source",
+      "Chinese": "显示内联源代码"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "HideInlineSourceMsg",
+      "English": "Hide inline source",
+      "Chinese": "隐藏内联源代码"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ToggleInlineSource",
+      "English": "Toggle inline source",
+      "Chinese": "切换内联源代码"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ToggleInlineSourceUnresolvedPDB",
+      "English": "Unable to generate inline source without a full PDB, ",
+      "Chinese": "缺少完整 PDB，无法生成内联源代码。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ToggleInlineSourceResolvePDBs",
+      "English": " to manually resolve the PDB.",
+      "Chinese": "手动解析 PDB。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ToggleInlineSourceErrorNoMappings",
+      "English": "Failed to generate inline source, instruction mappings are not available. ",
+      "Chinese": "缺少指令映射，无法生成内联源代码。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ToggleInlineSourceErrorNoShaderData",
+      "English": "Failed to retrieve shader data to generate inline source.",
+      "Chinese": "无法读取用于生成内联源代码的着色器数据。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ToggleInlineSourceErrorSlimPdb",
+      "English": "Slim PDBs were found, but full PDBs are needed to enable inline source, ",
+      "Chinese": "已找到精简 PDB。内联源代码需要完整 PDB，"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ToggleInlineSourceGenerateFullPdbs",
+      "English": " to generate full PDBs to enable inline source.",
+      "Chinese": "生成完整 PDB 后即可显示内联源代码。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ToggleInlineSourceErrorUnappliedEdits",
+      "English": "Unapplied edits exist, please apply edits to enable inline source.",
+      "Chinese": "请先应用已有编辑，再显示内联源代码。"
+    },
+    {
+      "Resource": "Microsoft.PIX.StringResources.resources",
+      "Key": "ResourceShowPriorState",
+      "English": "Display the resource as it was before the current event",
+      "Chinese": "显示此事件执行前的资源状态，便于与执行结果对照。"
+    }
+  ],
+  "Baml": [
+    {
+      "File": "counterslist.baml",
+      "Index": 227,
+      "English": "EOP to EOP Duration",
+      "Chinese": "EOP 到 EOP 耗时"
+    },
+    {
+      "File": "counterslist.baml",
+      "Index": 367,
+      "English": "TOP to EOP Duration",
+      "Chinese": "TOP 到 EOP 耗时"
+    },
+    {
+      "File": "counterslist.baml",
+      "Index": 859,
+      "English": "Select None of These",
+      "Chinese": "取消选择本组计数器"
+    },
+    {
+      "File": "counterslist.baml",
+      "Index": 867,
+      "English": "Revert to Counter Set",
+      "Chinese": "恢复为计数器集"
+    },
+    {
+      "File": "counterslist.baml",
+      "Index": 1125,
+      "English": "New",
+      "Chinese": "新建"
+    },
+    {
+      "File": "counterslist.baml",
+      "Index": 1145,
+      "English": "Save",
+      "Chinese": "保存"
+    },
+    {
+      "File": "counterslist.baml",
+      "Index": 1165,
+      "English": "Save As",
+      "Chinese": "另存为"
+    },
+    {
+      "File": "counterslist.baml",
+      "Index": 1185,
+      "English": "Revert",
+      "Chinese": "还原"
+    },
+    {
+      "File": "counterslist.baml",
+      "Index": 1205,
+      "English": "Delete",
+      "Chinese": "删除"
+    },
+    {
+      "File": "counterslist.baml",
+      "Index": 1227,
+      "English": "Import",
+      "Chinese": "导入"
+    },
+    {
+      "File": "counterslist.baml",
+      "Index": 1247,
+      "English": "Export",
+      "Chinese": "导出"
+    },
+    {
+      "File": "counterslist.baml",
+      "Index": 1327,
+      "English": "Save",
+      "Chinese": "保存计数器集"
+    },
+    {
+      "File": "counterslist.baml",
+      "Index": 1333,
+      "English": "Cancel",
+      "Chinese": "取消"
+    },
+    {
+      "File": "eventlistbase.baml",
+      "Index": 170,
+      "English": "Expand All Rows and Children",
+      "Chinese": "展开所有行及其子项"
+    },
+    {
+      "File": "eventlistbase.baml",
+      "Index": 194,
+      "English": "Collapse All Rows and Children",
+      "Chinese": "折叠所有行及其子项"
+    },
+    {
+      "File": "eventlistbase.baml",
+      "Index": 200,
+      "English": "Select All",
+      "Chinese": "全选"
+    },
+    {
+      "File": "eventlistbase.baml",
+      "Index": 204,
+      "English": "Copy",
+      "Chinese": "复制"
+    },
+    {
+      "File": "eventlistbase.baml",
+      "Index": 210,
+      "English": "Go to Event",
+      "Chinese": "转到事件（Go to Event）"
+    },
+    {
+      "File": "eventlistbase.baml",
+      "Index": 686,
+      "English": "Name",
+      "Chinese": "名称"
+    },
+    {
+      "File": "exportcountersetdialog.baml",
+      "Index": 20,
+      "English": "Export Counter Sets",
+      "Chinese": "导出计数器集"
+    },
+    {
+      "File": "exportcountersetdialog.baml",
+      "Index": 81,
+      "English": "Export to file:",
+      "Chinese": "导出到文件："
+    },
+    {
+      "File": "exportcountersetdialog.baml",
+      "Index": 112,
+      "English": "Select counter sets to export:",
+      "Chinese": "选择要导出的计数器集："
+    },
+    {
+      "File": "exportcountersetdialog.baml",
+      "Index": 170,
+      "English": "Export",
+      "Chinese": "导出"
+    },
+    {
+      "File": "exportcountersetdialog.baml",
+      "Index": 177,
+      "English": "Cancel",
+      "Chinese": "取消"
+    },
+    {
+      "File": "filterbar.baml",
+      "Index": 257,
+      "English": "Match case",
+      "Chinese": "匹配大小写（Match case）"
+    },
+    {
+      "File": "filterbar.baml",
+      "Index": 291,
+      "English": "Use regular expressions",
+      "Chinese": "使用正则表达式（Use regular expressions）"
+    },
+    {
+      "File": "filterbar.baml",
+      "Index": 325,
+      "English": "Exclude rather than include matching items",
+      "Chinese": "隐藏匹配的条目（Exclude matching items）"
+    },
+    {
+      "File": "filterbar.baml",
+      "Index": 359,
+      "English": "Filter results",
+      "Chinese": "筛选结果（Filter results）。开启后只显示匹配项，关闭后保留列表并标出匹配项。"
+    },
+    {
+      "File": "gpupipelinestateview.baml",
+      "Index": 123,
+      "English": "Pipeline States",
+      "Chinese": "管线状态（Pipeline States）"
+    },
+    {
+      "File": "gpupipelineresourcelist.baml",
+      "Index": 858,
+      "English": "Edits have been applied to this shader",
+      "Chinese": "此着色器已应用编辑"
+    },
+    {
+      "File": "gpuresourcehistorypanel.baml",
+      "Index": 1232,
+      "English": "Binding",
+      "Chinese": "绑定"
+    },
+    {
+      "File": "gpuresourcehistorypanel.baml",
+      "Index": 1265,
+      "English": "Read/Write",
+      "Chinese": "读写"
+    },
+    {
+      "File": "gpuresourcehistorypanel.baml",
+      "Index": 1305,
+      "English": "States",
+      "Chinese": "状态"
+    },
+    {
+      "File": "importcountersetdialog.baml",
+      "Index": 20,
+      "English": "Import Counter Sets",
+      "Chinese": "导入计数器集"
+    },
+    {
+      "File": "importcountersetdialog.baml",
+      "Index": 81,
+      "English": "Import from file:",
+      "Chinese": "从文件导入："
+    },
+    {
+      "File": "importcountersetdialog.baml",
+      "Index": 112,
+      "English": "Select counter sets to import:",
+      "Chinese": "选择要导入的计数器集："
+    },
+    {
+      "File": "importcountersetdialog.baml",
+      "Index": 196,
+      "English": "Import",
+      "Chinese": "导入"
+    },
+    {
+      "File": "importcountersetdialog.baml",
+      "Index": 203,
+      "English": "Cancel",
+      "Chinese": "取消"
+    },
+    {
+      "File": "livecountergraph.baml",
+      "Index": 217,
+      "English": "Remove Graph",
+      "Chinese": "移除图表"
+    },
+    {
+      "File": "pixelhistoryview.baml",
+      "Index": 356,
+      "English": "Global ID",
+      "Chinese": "全局 ID"
+    },
+    {
+      "File": "pixelhistoryview.baml",
+      "Index": 390,
+      "English": "Event",
+      "Chinese": "事件"
+    },
+    {
+      "File": "pixelhistoryview.baml",
+      "Index": 419,
+      "English": "Aliased Resource",
+      "Chinese": "别名资源（Aliased Resource）"
+    },
+    {
+      "File": "pixelhistoryview.baml",
+      "Index": 433,
+      "English": "Previous Value",
+      "Chinese": "先前值"
+    },
+    {
+      "File": "pixelhistoryview.baml",
+      "Index": 530,
+      "English": "New Value",
+      "Chinese": "新值"
+    },
+    {
+      "File": "screenshotview.baml",
+      "Index": 122,
+      "English": "Save screenshot",
+      "Chinese": "保存截图（Save screenshot）"
+    },
+    {
+      "File": "screenshotview.baml",
+      "Index": 142,
+      "English": "Go to Present Event",
+      "Chinese": "转到 Present 事件"
+    },
+    {
+      "File": "screenshotview.baml",
+      "Index": 176,
+      "English": "Show mini image",
+      "Chinese": "显示缩略图"
+    },
+    {
+      "File": "screenshotview.baml",
+      "Index": 386,
+      "English": "Click to swap images",
+      "Chinese": "单击切换图像"
+    },
+    {
+      "File": "shaderanalysisdisasmview.baml",
+      "Index": 1847,
+      "English": "Select an instruction to view its register to variable correlation",
+      "Chinese": "选择一条指令，查看寄存器与变量的对应关系。"
+    },
+    {
+      "File": "shaderanalysisdisasmview.baml",
+      "Index": 1928,
+      "English": "Name",
+      "Chinese": "名称"
+    },
+    {
+      "File": "shaderanalysisdisasmview.baml",
+      "Index": 2021,
+      "English": "Type",
+      "Chinese": "类型"
+    },
+    {
+      "File": "shaderanalysisdisasmview.baml",
+      "Index": 2036,
+      "English": "Location",
+      "Chinese": "位置"
+    },
+    {
+      "File": "shaderanalysisdisasmview.baml",
+      "Index": 2127,
+      "English": "Live Start",
+      "Chinese": "生存期起点"
+    },
+    {
+      "File": "shaderanalysisdisasmview.baml",
+      "Index": 2170,
+      "English": "Live End",
+      "Chinese": "生存期终点"
+    },
+    {
+      "File": "shaderanalysissourceview.baml",
+      "Index": 442,
+      "English": "Please wait, opening session...",
+      "Chinese": "正在打开会话，请稍候…"
+    },
+    {
+      "File": "shaderanalysissourceview.baml",
+      "Index": 770,
+      "English": "Delete revision",
+      "Chinese": "删除修订版本"
+    },
+    {
+      "File": "shaderanalysissourceview.baml",
+      "Index": 1336,
+      "English": "Caller",
+      "Chinese": "调用方"
+    },
+    {
+      "File": "shaderanalysissourceview.baml",
+      "Index": 1434,
+      "English": "Current",
+      "Chinese": "当前函数"
+    },
+    {
+      "File": "shaderanalysissourceview.baml",
+      "Index": 1533,
+      "English": "Callees",
+      "Chinese": "被调用方"
+    },
+    {
+      "File": "textureviewer.baml",
+      "Index": 281,
+      "English": "Show Pixel History",
+      "Chinese": "显示像素历史（Show Pixel History）"
+    },
+    {
+      "File": "textureviewer.baml",
+      "Index": 308,
+      "English": "Debug Pixel",
+      "Chinese": "调试像素（Debug Pixel）"
+    },
+    {
+      "File": "textureviewer.baml",
+      "Index": 459,
+      "English": "Tip: Use the arrow keys to move the selected pixel.",
+      "Chinese": "使用方向键移动所选像素。"
+    },
+    {
+      "File": "texturevieweruvatlasdetails.baml",
+      "Index": 379,
+      "English": "Color",
+      "Chinese": "颜色"
+    }
+  ],
+  "Il": [
+    {
+      "Type": "Microsoft.PIX.PixViewFactory",
+      "Method": ".ctor",
+      "English": "Events",
+      "Chinese": "事件（Events）",
+      "Anchor": "Microsoft.PIX.GpuCaptureEventListView"
+    },
+    {
+      "Type": "Microsoft.PIX.PixViewFactory",
+      "Method": ".ctor",
+      "English": "Timeline",
+      "Chinese": "时间线（Timeline）",
+      "Anchor": "Microsoft.PIX.GpuCaptureTimelineView"
+    },
+    {
+      "Type": "Microsoft.PIX.PixViewFactory",
+      "Method": ".ctor",
+      "English": "Pipeline",
+      "Chinese": "管线（Pipeline）",
+      "Anchor": "Microsoft.PIX.PipelineView"
+    },
+    {
+      "Type": "Microsoft.PIX.PixViewFactory",
+      "Method": ".ctor",
+      "English": "Resources",
+      "Chinese": "资源（Resources）",
+      "Anchor": "Microsoft.PIX.GpuResourceTableView"
+    },
+    {
+      "Type": "Microsoft.PIX.PixViewFactory",
+      "Method": ".ctor",
+      "English": "Pipeline States",
+      "Chinese": "管线状态（Pipeline States）",
+      "Anchor": "Microsoft.PIX.GpuPipelineStateView"
+    },
+    {
+      "Type": "Microsoft.PIX.PixViewFactory",
+      "Method": ".ctor",
+      "English": "Screenshot",
+      "Chinese": "截图（Screenshot）",
+      "Anchor": "Microsoft.PIX.GpuCaptureScreenshotView"
+    },
+    {
+      "Type": "Microsoft.PIX.PixViewFactory",
+      "Method": ".ctor",
+      "English": "Warnings",
+      "Chinese": "警告（Warnings）",
+      "Anchor": "Microsoft.PIX.GpuCaptureWarningsView"
+    },
+    {
+      "Type": "Microsoft.PIX.PixViewFactory",
+      "Method": ".ctor",
+      "English": "File Details",
+      "Chinese": "文件详情（File Details）",
+      "Anchor": "Microsoft.PIX.FileDetailsView"
+    },
+    {
+      "Type": "Microsoft.PIX.PixViewFactory",
+      "Method": ".ctor",
+      "English": "Active Resource",
+      "Chinese": "当前资源（Active Resource）",
+      "Anchor": "Microsoft.PIX.GpuResourceView"
+    },
+    {
+      "Type": "Microsoft.PIX.PixViewFactory",
+      "Method": ".ctor",
+      "English": "Resource History",
+      "Chinese": "资源历史（Resource History）",
+      "Anchor": "Microsoft.PIX.GpuResourceHistoryView"
+    },
+    {
+      "Type": "Microsoft.PIX.PixViewFactory",
+      "Method": ".ctor",
+      "English": "Pixel History",
+      "Chinese": "像素历史（Pixel History）",
+      "Anchor": "Microsoft.PIX.PixelHistoryView"
+    },
+    {
+      "Type": "Microsoft.PIX.PixViewFactory",
+      "Method": ".ctor",
+      "English": "Shader Sources",
+      "Chinese": "着色器源代码（Shader Sources）",
+      "Anchor": "Microsoft.PIX.ShaderSourcesView"
+    },
+    {
+      "Type": "Microsoft.PIX.PixViewFactory",
+      "Method": ".ctor",
+      "English": "Shader Debugger",
+      "Chinese": "着色器调试器（Shader Debugger）",
+      "Anchor": "Microsoft.PIX.DebuggerView"
+    },
+    {
+      "Type": "Microsoft.PIX.PixViewFactory",
+      "Method": ".ctor",
+      "English": "Source",
+      "Chinese": "源代码（Source）",
+      "Anchor": "Microsoft.PIX.ShaderAnalysisSourceView"
+    },
+    {
+      "Type": "Microsoft.PIX.PixViewFactory",
+      "Method": ".ctor",
+      "English": "Pipeline State",
+      "Chinese": "管线状态（Pipeline State）",
+      "Anchor": "Microsoft.PIX.ShaderAnalysisPipelineStateView"
+    },
+    {
+      "Type": "Microsoft.PIX.PixViewFactory",
+      "Method": ".ctor",
+      "English": "Disassembly",
+      "Chinese": "反汇编（Disassembly）",
+      "Anchor": "Microsoft.PIX.ShaderAnalysisDisasmView"
+    },
+    {
+      "Type": "Microsoft.PIX.PixViewFactory",
+      "Method": ".ctor",
+      "English": "Raw Data",
+      "Chinese": "原始数据（Raw Data）",
+      "Anchor": "Microsoft.PIX.ShaderAnalysisRawDataView"
+    },
+    {
+      "Type": "Microsoft.PIX.ShaderAnalysisDocumentFactory",
+      "Method": ".ctor",
+      "English": "Shader Explorer",
+      "Chinese": "着色器浏览器（Shader Explorer）",
+      "Anchor": null
+    },
+    {
+      "Type": "Microsoft.PIX.PixelHistoryView",
+      "Method": "SetTransientContext",
+      "English": "Pixel History {0}",
+      "Chinese": "像素历史（Pixel History）{0}",
+      "Anchor": null
+    },
+    {
+      "Type": "Microsoft.PIX.GpuResourceHistoryPanel",
+      "Method": "RefreshUIElements",
+      "English": "Fetching resource history....",
+      "Chinese": "正在获取资源历史…",
+      "Anchor": null
+    },
+    {
+      "Type": "Microsoft.PIX.ShaderSourceCtrl",
+      "Method": "SetShader",
+      "English": "Make a selection to view shaders.",
+      "Chinese": "请选择事件或着色器以查看源代码。",
+      "Anchor": null
+    },
+    {
+      "Type": "Microsoft.PIX.ExecutionDurationLane",
+      "Method": "OnContextMenuOpening",
+      "English": "Refresh",
+      "Chinese": "刷新耗时",
+      "Anchor": null
+    },
+    {
+      "Type": "Microsoft.PIX.ExecutionDurationLane",
+      "Method": "OnMouseMove",
+      "English": "TOP to EOP: ",
+      "Chinese": "TOP 到 EOP 耗时：",
+      "Anchor": null
+    },
+    {
+      "Type": "Microsoft.PIX.GpuEventLane",
+      "Method": "OnMouseMove",
+      "English": "Duration:\t",
+      "Chinese": "耗时：\t",
+      "Anchor": null
+    },
+    {
+      "Type": "Microsoft.PIX.GpuEventLane",
+      "Method": "OnMouseMove",
+      "English": "Duration: ",
+      "Chinese": "耗时：",
+      "Anchor": null
+    },
+    {
+      "Type": "Microsoft.PIX.Timeline",
+      "Method": "DefaultSelectionTipText",
+      "English": "Selected Duration: {0}",
+      "Chinese": "所选时长：{0}",
+      "Anchor": null
+    },
+    {
+      "Type": "Microsoft.PIX.StreamingCountersContextProvider",
+      "Method": "ProvideContext",
+      "English": "Counter isn't supported by GPU Plugin on this device/driver.",
+      "Chinese": "当前设备或驱动程序的 GPU 插件不支持此计数器。",
+      "Anchor": null
+    },
+    {
+      "Type": "Microsoft.PIX.GpuCaptureTimeline",
+      "Method": ".cctor",
+      "English": "All",
+      "Chinese": "全部显示",
+      "Anchor": null
+    },
+    {
+      "Type": "Microsoft.PIX.GpuCaptureTimeline",
+      "Method": ".cctor",
+      "English": "Never",
+      "Chinese": "全部隐藏",
+      "Anchor": null
+    },
+    {
+      "Type": "Microsoft.PIX.GpuCaptureTimeline",
+      "Method": ".cctor",
+      "English": "If endpoint(s) in view",
+      "Chinese": "端点在视野内",
+      "Anchor": null
+    },
+    {
+      "Type": "Microsoft.PIX.GpuCaptureTimeline",
+      "Method": ".cctor",
+      "English": "For selected events only",
+      "Chinese": "仅所选事件",
+      "Anchor": null
+    },
+    {
+      "Type": "Microsoft.PIX.GpuEventListBase",
+      "Method": "OnApplyTemplate",
+      "English": "Go to Queue ID",
+      "Chinese": "转到队列 ID（Go to Queue ID）",
+      "Anchor": null
+    },
+    {
+      "Type": "Microsoft.PIX.GpuEventListBase",
+      "Method": "OnApplyTemplate",
+      "English": "Go to Global ID",
+      "Chinese": "转到全局 ID（Go to Global ID）",
+      "Anchor": null
+    },
+    {
+      "Type": "Microsoft.PIX.PixViewFactory",
+      "Method": ".ctor",
+      "English": "State",
+      "Chinese": "状态（State）",
+      "Anchor": "Microsoft.PIX.StateView"
+    },
+    {
+      "Type": "Microsoft.PIX.PixViewFactory",
+      "Method": ".ctor",
+      "English": "API Objects",
+      "Chinese": "API 对象（API Objects）",
+      "Anchor": "Microsoft.PIX.GpuApiObjectTable"
+    },
+    {
+      "Type": "Microsoft.PIX.PixViewFactory",
+      "Method": ".ctor",
+      "English": "Descriptor Heaps",
+      "Chinese": "描述符堆（Descriptor Heaps）",
+      "Anchor": "Microsoft.PIX.DescriptorHeapTableView"
+    },
+    {
+      "Type": "Microsoft.PIX.PixViewFactory",
+      "Method": ".ctor",
+      "English": "Resource Mappings",
+      "Chinese": "资源映射（Resource Mappings）",
+      "Anchor": "Microsoft.PIX.GpuResourceMappingsView"
+    },
+    {
+      "Type": "Microsoft.PIX.PixViewFactory",
+      "Method": ".ctor",
+      "English": "Heap Mappings",
+      "Chinese": "堆映射（Heap Mappings）",
+      "Anchor": "Microsoft.PIX.GpuHeapMappingsView"
+    }
+  ],
+  "Layout": [
+    {
+      "Factory": "Microsoft.PIX.DockingManager",
+      "English": "Overview",
+      "Chinese": "概览（Overview）"
+    },
+    {
+      "Factory": "Microsoft.PIX.DockingManager",
+      "English": "Pipeline",
+      "Chinese": "管线（Pipeline）"
+    },
+    {
+      "Factory": "Microsoft.PIX.DockingManager",
+      "English": "Tools",
+      "Chinese": "工具（Tools）"
+    },
+    {
+      "Factory": "Microsoft.PIX.DockingManager",
+      "English": "Debug",
+      "Chinese": "调试（Debug）"
+    },
+    {
+      "Factory": "Microsoft.PIX.DockingManager",
+      "English": "Mappings",
+      "Chinese": "映射（Mappings）"
+    },
+    {
+      "Factory": "Microsoft.PIX.GpuCaptureEventListView",
+      "English": "Events",
+      "Chinese": "事件（Events）"
+    },
+    {
+      "Factory": "Microsoft.PIX.GpuCaptureTimelineView",
+      "English": "Timeline",
+      "Chinese": "时间线（Timeline）"
+    },
+    {
+      "Factory": "Microsoft.PIX.PipelineView",
+      "English": "Pipeline",
+      "Chinese": "管线（Pipeline）"
+    },
+    {
+      "Factory": "Microsoft.PIX.GpuCaptureScreenshotView",
+      "English": "Screenshot",
+      "Chinese": "截图（Screenshot）"
+    },
+    {
+      "Factory": "Microsoft.PIX.FileDetailsView",
+      "English": "File Details",
+      "Chinese": "文件详情（File Details）"
+    },
+    {
+      "Factory": "Microsoft.PIX.GpuCaptureWarningsView",
+      "English": "Warnings",
+      "Chinese": "警告（Warnings）"
+    },
+    {
+      "Factory": "Microsoft.PIX.D3DApiCallDetailsView",
+      "English": "Event Details",
+      "Chinese": "事件详情（Event Details）"
+    },
+    {
+      "Factory": "Microsoft.PIX.GpuResourceTableView",
+      "English": "Resources",
+      "Chinese": "资源（Resources）"
+    },
+    {
+      "Factory": "Microsoft.PIX.GpuPipelineStateView",
+      "English": "Pipeline States",
+      "Chinese": "管线状态（Pipeline States）"
+    },
+    {
+      "Factory": "Microsoft.PIX.GpuResourceView",
+      "English": "Active Resource",
+      "Chinese": "当前资源（Active Resource）"
+    },
+    {
+      "Factory": "Microsoft.PIX.GpuResourceHistoryView",
+      "English": "Resource History",
+      "Chinese": "资源历史（Resource History）"
+    },
+    {
+      "Factory": "Microsoft.PIX.PixelHistoryView",
+      "English": "Pixel History",
+      "Chinese": "像素历史（Pixel History）"
+    },
+    {
+      "Factory": "Microsoft.PIX.ShaderSourcesView",
+      "English": "Shader Sources",
+      "Chinese": "着色器源代码（Shader Sources）"
+    },
+    {
+      "Factory": "Microsoft.PIX.DebuggerView",
+      "English": "Shader Debugger",
+      "Chinese": "着色器调试器（Shader Debugger）"
+    },
+    {
+      "Factory": "Microsoft.PIX.ShaderAnalysisSourceView",
+      "English": "Source",
+      "Chinese": "源代码（Source）"
+    },
+    {
+      "Factory": "Microsoft.PIX.ShaderAnalysisPipelineStateView",
+      "English": "Pipeline State",
+      "Chinese": "管线状态（Pipeline State）"
+    },
+    {
+      "Factory": "Microsoft.PIX.ShaderAnalysisDisasmView",
+      "English": "Disassembly",
+      "Chinese": "反汇编（Disassembly）"
+    },
+    {
+      "Factory": "Microsoft.PIX.ShaderAnalysisRawDataView",
+      "English": "Raw Data",
+      "Chinese": "原始数据（Raw Data）"
+    },
+    {
+      "Factory": "Microsoft.PIX.StateView",
+      "English": "State",
+      "Chinese": "状态（State）"
+    },
+    {
+      "Factory": "Microsoft.PIX.GpuApiObjectTable",
+      "English": "API Objects",
+      "Chinese": "API 对象（API Objects）"
+    },
+    {
+      "Factory": "Microsoft.PIX.DescriptorHeapTableView",
+      "English": "Descriptor Heaps",
+      "Chinese": "描述符堆（Descriptor Heaps）"
+    },
+    {
+      "Factory": "Microsoft.PIX.GpuResourceMappingsView",
+      "English": "Resource Mappings",
+      "Chinese": "资源映射（Resource Mappings）"
+    },
+    {
+      "Factory": "Microsoft.PIX.GpuHeapMappingsView",
+      "English": "Heap Mappings",
+      "Chinese": "堆映射（Heap Mappings）"
+    }
+  ]
+}

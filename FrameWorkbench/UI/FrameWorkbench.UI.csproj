@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PixDirectory Condition="'$(PixDirectory)' == ''">$(ProgramW6432)/Microsoft PIX/2611.19</PixDirectory>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Microsoft.PIX.UI" HintPath="$(PixDirectory)/Microsoft.PIX.UI.dll" Private="false" />
+    <Reference Include="Microsoft.PIX.Core" HintPath="$(PixDirectory)/Microsoft.PIX.Core.dll" Private="false" />
+    <Reference Include="Microsoft.PIX.TimingCaptures" HintPath="$(PixDirectory)/Microsoft.PIX.TimingCaptures.dll" Private="false" />
+    <Reference Include="Microsoft.PIX.Engine.Typedefs" HintPath="$(PixDirectory)/Microsoft.PIX.Engine.Typedefs.dll" Private="false" />
+    <Reference Include="CommunityToolkit.Mvvm" HintPath="$(PixDirectory)/CommunityToolkit.Mvvm.dll" Private="false" />
+    <Reference Include="pixmesh" HintPath="$(PixDirectory)/pixmesh.dll" Private="false" />
+  </ItemGroup>
+</Project>
