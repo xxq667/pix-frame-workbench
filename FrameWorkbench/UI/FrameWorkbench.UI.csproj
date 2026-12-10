@@ -9,6 +9,9 @@
   <ItemGroup>
     <Compile Include="../Mcp/PixMcpProtocol.cs" Link="PixMcpProtocol.cs" />
     <EmbeddedResource Include="../Unreal/restore.py" LogicalName="PixUnreal/restore.py" />
+    <EmbeddedResource Include="../Unreal/live_editor.py" LogicalName="PixUnreal/live_editor.py" />
+    <EmbeddedResource Include="../Unreal/live_client.py" LogicalName="PixUnreal/live_client.py" />
+    <EmbeddedResource Include="../Unreal/editor_operations.py" LogicalName="PixUnreal/editor_operations.py" />
     <EmbeddedResource Include="../Skills/**/*.md">
       <LogicalName>PixSkills/%(RecursiveDir)%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>

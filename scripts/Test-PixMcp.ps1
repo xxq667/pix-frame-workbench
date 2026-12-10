@@ -38,7 +38,9 @@ try {
         'pix_get_resource_history', 'pix_get_shader', 'pix_list_skills', 'pix_load_skill',
         'pix_get_texture_evidence', 'pix_index_project_assets', 'pix_compile_shader_workspace', 'pix_open_frame_render_flow',
         'pix_prepare_frame_render_flow', 'pix_get_frame_render_flow', 'pix_inspect_frame_render_stage',
-        'pix_validate_frame_render_flow', 'pix_publish_frame_render_flow', 'pix_render_frame_render_flow_diagram') {
+        'pix_validate_frame_render_flow', 'pix_publish_frame_render_flow', 'pix_render_frame_render_flow_diagram',
+        'pix_inspect_unreal_level_materials', 'pix_copy_unreal_level_materials', 'pix_compare_unreal_render',
+        'pix_run_unreal_python', 'pix_query_unreal_editor', 'pix_edit_unreal_editor') {
         if ($tool -cnotin $list.name) { throw "Missing tool $tool." }
     }
 
@@ -50,6 +52,7 @@ try {
     $flowRead = $list | Where-Object name -ceq 'pix_get_frame_render_flow'
     $shader = $list | Where-Object name -ceq 'pix_get_shader'
     if ($flowPrepare.inputSchema.properties.reanalyze.type -cne 'boolean' -or
+        'validation' -cnotin $flowRead.inputSchema.properties.section.enum -or
         'review' -cnotin $flowRead.inputSchema.properties.section.enum -or
         'cards' -cnotin $flowRead.inputSchema.properties.section.enum -or
         $shader.inputSchema.properties.flowId.type -cne 'string') {
@@ -74,6 +77,13 @@ try {
         @{name='pix_get_texture_evidence'; arguments=@{queue=1}},
         @{name='pix_get_pixel'; arguments=@{x=0; y='0'}},
         @{name='pix_get_buffer_data'; arguments=@{resourceId='18446744073709551616'; slot='VB 0'}},
+        @{name='pix_inspect_unreal_level_materials'; arguments=@{projectId='0'*64; level='/Game/../Other/Map'}},
+        @{name='pix_copy_unreal_level_materials'; arguments=@{projectId='0'*64; level='/Game/Source/Map'; destinationLevel='/Game/V4/Map'; assets=@('/Game/Source/M'); mode='overwrite'}},
+        @{name='pix_compare_unreal_render'; arguments=@{projectId='0'*64; referenceExportId='1'*64; level='/Game/V4/Map'; stage='scene-linear'; referenceContext='fixture'; region=@(1,2,3)}},
+        @{name='pix_get_unreal_job'; arguments=@{projectId='0'*64; jobId='1'*64; image='../reference-native.dds'}},
+        @{name='pix_run_unreal_python'; arguments=@{projectId='0'*64; purpose='validation'; code='x'*32769}},
+        @{name='pix_query_unreal_editor'; arguments=@{projectId='0'*64; section='python'}},
+        @{name='pix_edit_unreal_editor'; arguments=@{projectId='0'*64; mode='apply'; operation='save_packages'; parameters=@{}; previewToken='invalid'}},
         @{name='pix_get_export_status'; arguments=@{jobId='../manifest.json'}}
     )
     foreach ($call in $invalidCalls) {

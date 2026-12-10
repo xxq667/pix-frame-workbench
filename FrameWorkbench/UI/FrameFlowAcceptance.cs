@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using System.Windows.Media.Imaging;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Microsoft.PIX;
 using Microsoft.PIX.Engine.TypeDefs;
 
@@ -147,11 +148,17 @@ internal sealed partial class EventNavigation
         return false;
     }
 
-    private async Task<Usage[]?> FlowHistory(FrameFlowDraft draft, ulong resource, CancellationToken token)
+    private async Task<Usage[]?> FlowHistory(FrameFlowDraft draft, ulong resource, CancellationToken token,
+        FlowValidation? validation = null)
     {
         if (draft.History.TryGetValue(resource, out var retained)) return retained;
-        var records = await ReadHistoryRecords(resource, token, frameFlow: true);
-        if (records == null || FlowUsage(records) is not { } history) return null;
+        if (validation?.UnavailableHistories.Contains(resource) == true) return null;
+        var records = await ReadHistoryRecords(resource, token, frameFlow: validation == null);
+        if (records == null || FlowUsage(records) is not { } history)
+        {
+            validation?.UnavailableHistories.Add(resource);
+            return null;
+        }
         draft.History[resource] = history;
         return history;
     }
@@ -172,27 +179,31 @@ internal sealed partial class EventNavigation
     }
 
     private async Task AttachOutputPreviews(FrameFlowStage[] stages, FrameFlowDraft draft,
-        List<FrameFlowReview> issues, CancellationToken token)
+        List<FrameFlowReview> issues, FlowValidation validation, CancellationToken token)
     {
+        var verifiedMedia = new Dictionary<string, bool>();
         for (int n = 0; n < stages.Length; n++)
         {
             var stage = stages[n];
             var declaredOutputs = stage.Algorithm?.Outputs.ToArray();
             var pictures = stage.Textures.ToList();
-            var indices = (stage.Steps ?? []).Select(s => s.Action.Index)
-                .Concat((stage.Algorithm?.Outputs ?? []).Select(o => o.Fact.Index))
+            var previewRows = (stage.Algorithm?.Outputs ?? []).Select(o => o.Fact.Index)
                 .Concat((stage.Proofs ?? []).Where(RequiresInspection).Select(a => a.Index))
-                .Concat(pictures.Select(t => t.Fact.Index)).Distinct().ToHashSet();
+                .Concat(pictures.Select(t => t.Fact.Index)).ToHashSet();
+            var indices = (stage.Steps ?? []).Select(s => s.Action.Index).Concat(previewRows).ToHashSet();
             foreach (var action in draft.Inventory.Actions.Where(a => a.Queue == stage.Queue && indices.Contains(a.Index)))
             {
+                await Dispatcher.Yield(DispatcherPriority.Background);
                 token.ThrowIfCancellationRequested();
                 if (action.ReplayGlobalId is not uint id) continue;
+                validation.Step($"阶段 {n + 1}/{stages.Length} · 队列 {action.Queue} · Global ID {id}");
                 PipelineItem[]? items = null;
                 async Task<PipelineItem[]> Bindings()
                 {
                     if (items != null) return items;
                     if (!FlowReplayReady) return [];
-                    var answer = await GpuResourceManager.GetInstance(document).GetPipelineResourcesAsync(id).WaitAsync(token);
+                    var answer = await TryFlowReplay(ct =>
+                        GpuResourceManager.GetInstance(document).GetPipelineResourcesAsync(id).WaitAsync(ct), token);
                     return items = answer?.Hr.Succeeded == true ? answer.Items.Where(i => i.Resource != null &&
                         i.ReferencePoint.EngineRecord.Bound != 0 && i.ReferencePoint.EngineRecord.Hr >= 0).ToArray() : [];
                 }
@@ -207,7 +218,7 @@ internal sealed partial class EventNavigation
                     foreach (var (i, output) in declaredOutputs.Index().Where(p => p.Item.Fact.Index == action.Index &&
                                  p.Item.Fact.Binding.Kind == "Buffer"))
                     {
-                        await FlowHistory(draft, output.Fact.Resource, token);
+                        await FlowHistory(draft, output.Fact.Resource, token, validation);
                         if (!RecordedWrite(draft, output.Fact)) continue;
                         if (!draft.BufferSamples.TryGetValue(output.Fact, out var sample))
                         {
@@ -216,7 +227,8 @@ internal sealed partial class EventNavigation
                             if (native == null) continue;
                             try
                             {
-                                var data = await ReadBuffer(id, native, token);
+                                var data = await TryFlowReplay(ct => ReadBuffer(id, native, ct), token);
+                                if (data == null) continue;
                                 sample = Convert.ToHexString(data.AsSpan(0, Math.Min(32, data.Length)));
                                 if (sample.Length == 0) continue;
                                 draft.BufferSamples[output.Fact] = sample;
@@ -230,8 +242,10 @@ internal sealed partial class EventNavigation
                 foreach (var fact in facts.Where(f => f.Binding is { Kind: "Texture", Role: "Output" }))
                 {
                     if (action.Kind != "Present" && FlowReplayReady)
-                        await FlowHistory(draft, fact.Resource, token);
-                    if (action.Kind == "Draw" && FlowReplayReady && !RecordedWrite(draft, fact) &&
+                        await FlowHistory(draft, fact.Resource, token, validation);
+                    // Resource history is checked for every output. An automatic pixel-history fallback
+                    // is useful for the stage's explicit evidence and deliverables.
+                    if (previewRows.Contains(action.Index) && action.Kind == "Draw" && FlowReplayReady && !RecordedWrite(draft, fact) &&
                         !draft.PixelWrites.ContainsKey(fact) && fact.Binding.View is { Mips: 1, Slices: 1, Samples: 1 } &&
                         draft.ProbedPixels.Add(fact))
                     {
@@ -241,8 +255,10 @@ internal sealed partial class EventNavigation
                             if (native != null)
                             {
                                 var point = new PixTexturePoint(0, 0, 0, 0, (int)(fact.Binding.Width / 2), (int)(fact.Binding.Height / 2));
-                                var (_, records) = await ReadPixelHistory(id, native, point, token);
-                                if (RememberPixelWrite(draft, fact, point, records)) await SaveFlowCheckpoint(draft, token);
+                                validation.Step($"阶段 {n + 1}/{stages.Length} · Global ID {id} · {fact.Binding.Slot} 像素历史");
+                                var records = await TryFlowReplay(async ct => (await ReadPixelHistory(id, native, point, ct)).Records, token);
+                                if (records == null) draft.ProbedPixels.Remove(fact);
+                                else if (RememberPixelWrite(draft, fact, point, records)) await SaveFlowCheckpoint(draft, token);
                             }
                         }
                         catch (Exception e) when (e is IOException or ArgumentException or InvalidOperationException or TimeoutException)
@@ -266,7 +282,7 @@ internal sealed partial class EventNavigation
                         }
                     }
                     var old = pictures.FindIndex(t => Same(t.Fact, fact) && ValidOutputPoint(t));
-                    if (old >= 0 && await SoundFlowMedia(pictures[old], token))
+                    if (old >= 0 && await VerifyMedia(pictures[old]))
                     {
                         pictures[old] = pictures[old] with { Presentation = "primary", Observation = observation };
                         continue;
@@ -274,12 +290,13 @@ internal sealed partial class EventNavigation
                     try
                     {
                         var image = draft.Media.Values.FirstOrDefault(t => Same(t.Fact, fact) && ValidOutputPoint(t));
-                        if (image == null || !await SoundFlowMedia(image, token))
+                        if (image == null || !await VerifyMedia(image))
                         {
                             var match = (await Bindings()).FirstOrDefault(i => i.Resource?.EngineId == fact.Resource && fact.Binding.Matches(i));
                             if (match == null) throw new InvalidOperationException("当前回放缺少匹配绑定");
                             var point = new PixTexturePoint(0, 0, 0, 0, 0, 0);
-                            var view = await ReadTexture(id, match, point, token);
+                            var view = await TryFlowReplay(ct => ReadTexture(id, match, point, ct), token)
+                                ?? throw new InvalidOperationException("PIX 纹理回放超时");
                             string channel = fact.Binding.Slot == "Depth" ? "depth" : "rgba";
                             var bitmap = TextureBrowser.TextureReplay.RenderEvidence(view, 1200, 1200, channel, "auto", out var mapping)
                                 ?? throw new InvalidOperationException("PIX 无法生成该格式的预览");
@@ -305,7 +322,25 @@ internal sealed partial class EventNavigation
             }
             stages[n] = stage with { Textures = pictures.ToArray(), Algorithm = stage.Algorithm == null ? null :
                 stage.Algorithm with { Outputs = declaredOutputs! } };
+            validation.CompletedStages = n + 1;
+            validation.Step($"已检查 {n + 1}/{stages.Length} 个阶段。");
         }
+
+        async Task<bool> VerifyMedia(FrameFlowTexture image)
+        {
+            if (image.Sha256 is not { } hash) return false;
+            if (verifiedMedia.TryGetValue(hash, out bool verified)) return verified;
+            return verifiedMedia[hash] = await SoundFlowMedia(image, token);
+        }
+    }
+
+    private static async Task<T?> TryFlowReplay<T>(Func<CancellationToken, Task<T>> read, CancellationToken token)
+        where T : class?
+    {
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(token);
+        request.CancelAfter(TimeSpan.FromSeconds(20));
+        try { return await read(request.Token); }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested && request.IsCancellationRequested) { return default; }
     }
 
     private JsonNode ReadVisibleFlowCards(FrameFlowDraft draft, int offset, int count, uint? queue)

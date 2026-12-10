@@ -12,6 +12,7 @@
 | UE 工程探测 | `pix_inspect_unreal_project`、`pix_get_unreal_job` | 关联 Editor、安装插件、D3D12 启动记录和编辑器能力 |
 | UE 可编辑还原 | `pix_get_unreal_recipe`、`pix_submit_unreal_restoration` | UE 网格、纹理、材质函数、材质实例、相机、灯光和关卡 |
 | UE 作业与重新渲染 | `pix_get_unreal_job`、`pix_cancel_unreal_job`、`pix_render_unreal_restoration` | 作业回执和渲染文件，支持重新打开已保存关卡 |
+| 保存相机的静帧对比 | `pix_compare_unreal_render`、`pix_get_unreal_job` | 同尺寸 SDR 或线性 RGB 对比、区域统计、参考与差异预览及溯源回执 |
 
 工作台的 `restore-unreal` Skill 衔接以上入口。目标是 Windows D3D12 与 UE 5.6/5.8。捕获包可以来自 PIX 支持的 D3D12 程序。
 
@@ -261,7 +262,7 @@
 | `preflight_unreal_materials` | 3 | 待接入 | 在指定编辑器重新打开交付产物并核对渲染或资源状态 | 需要目标编辑器及项目范围的原生适配器 |
 | `get_unreal_validation_schema` | 3 | 待接入 | 在指定编辑器重新打开交付产物并核对渲染或资源状态 | 需要目标编辑器及项目范围的原生适配器 |
 | `review_unreal_hdr_sequence` | 3 | 待接入 | 在指定编辑器重新打开交付产物并核对渲染或资源状态 | 需要目标编辑器及项目范围的原生适配器 |
-| `compare_unreal_restoration` | 3 | 待接入 | 在指定编辑器重新打开交付产物并核对渲染或资源状态 | 需要目标编辑器及项目范围的原生适配器 |
+| `compare_unreal_restoration` | 3 | `pix_compare_unreal_render`、`pix_get_unreal_job` | 从已保存 UE 相机出一帧，对照当前 PIX 回放的同阶段纹理 | 静帧 SDR 或原生浮点 DDS，可指定像素区域 |
 | `review_unreal_restoration_layers` | 3 | 待接入 | 在指定编辑器重新打开交付产物并核对渲染或资源状态 | 需要目标编辑器及项目范围的原生适配器 |
 | `validate_unity_render_plan` | 范围外 | — | — | 编辑器适配目标为 Unreal |
 | `compare_unity_render_images` | 范围外 | — | — | 编辑器适配目标为 Unreal |

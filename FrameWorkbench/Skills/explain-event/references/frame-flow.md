@@ -12,7 +12,7 @@
 - 阶段 title 写已证实的用途，summary 用简短句子说明变化和作用。步骤 steps 记录实际动作行、简短步骤标题、计算说明和证据。source 用 api、pipeline、shader 或 preview；shader 须用带 flowId 的 Shader 读取并填写可核对的 anchor。
 - algorithm.inputs 和 outputs 每项写 index、resourceId、slot、purpose。外部或历史输入应有可定位的历史或 API 边界，use 记为 external；终结输出只能在确证的 Present 用 terminal。已核实写入且完整历史中本帧没有后续读者的独立产出，可用 frame-end 记录帧内边界。其他产出追踪下游，必要时 use=unresolved 并记录 gap。对观察到但不需要截图的附件写 algorithm.omissions，精确写 index、resourceId、slot 和 reason。资源 ID 用十进制字符串。每个阶段只记录解释该模块所需的读写和步骤。
 - 已确认连线提交 links。字段为 fromQueue/fromIndex/toQueue/toIndex/resourceId，消费端 PIX 资源 ID 确实不同可另填 toResourceId。两端需要唯一绑定、可比较子资源、读写历史和顺序。Host 会把不能证明的边保留为具体审阅缺口。图上的顺序箭头只表达同队列顺序。
-- pix_validate_frame_render_flow 首次提交 proposal。后续用 baseRevision 与 stageUpdates 更新出问题的阶段，键是 section=stages 给出的 0 起算 ordinal。需要调整全局边时可同时提交 links。拆分或合并阶段时重新提交 proposal。按 section=review 分页补查。少量重点修订一次优于在同一轮反复发送全帧。
+- pix_validate_frame_render_flow 首次提交 proposal。若返回 state=running，用 pix_get_frame_render_flow 的 section=validation 等待该修订并读取进度，直到返回 validated 或错误。校验结束后，按 section=review 分页补查。用 baseRevision 与 stageUpdates 更新出问题的阶段，键是 section=stages 给出的 0 起算 ordinal。需要调整全局边时可同时提交 links。拆分或合并阶段时重新提交 proposal。
 
 ## 逐卡验收与发布
 

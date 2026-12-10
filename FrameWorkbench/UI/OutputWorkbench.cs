@@ -50,6 +50,7 @@ internal sealed partial class OutputWorkbench
     private bool analysisAttempted;
     private bool autoReplayBlocked;
     private bool waitingForOutput;
+    private DispatcherOperation? statusRefresh;
     private bool closed;
     private bool searchedForPresent;
     private bool navigatingFinal;
@@ -90,15 +91,14 @@ internal sealed partial class OutputWorkbench
                     view.Document.ModManager.ActiveMod?.ApplicationNumber ?? 0, "");
             ShowPreview(item, id, $"流程图 · {evidence.Name} · Global ID {id}");
         };
-        Navigation.Flow.View.IsVisibleChanged += (_, _) =>
-        {
-            if (closed) return;
-            if (Navigation.Flow.View.IsVisible) timer?.Start();
-            else if (!view.IsLoaded) timer?.Stop();
-        };
+        Navigation.Flow.View.IsVisibleChanged += (_, _) => UpdateTimerVisibility();
         Navigation.Flow.View.Loaded += (_, _) => { if (!closed) timer?.Start(); };
         Navigation.FollowEventRequested += () => SelectTab(null);
         Browser = new TextureBrowser(view.Document, item => Follow(item.ReferencePoint.EngineSlot), OpenPreviewTab, () => Follow(null));
+        Browser.View.IsVisibleChanged += (_, _) => UpdateTimerVisibility();
+        Navigation.EventView.IsVisibleChanged += (_, _) => UpdateTimerVisibility();
+        Navigation.TimelineView.IsVisibleChanged += (_, _) => UpdateTimerVisibility();
+        view.IsVisibleChanged += (_, _) => UpdateTimerVisibility();
         fixedCanvas.SetResourceReference(Border.BackgroundProperty, SystemColors.WindowBrushKey);
         Panel.SetZIndex(fixedCanvas, 18);
         screenshot = new GpuCaptureScreenshotView(view.Document);
@@ -160,7 +160,7 @@ internal sealed partial class OutputWorkbench
         if (flowDocuments != null) flowDocuments.ActiveDocumentChanged += OnFlowDocumentChanged;
         if (view.IsLoaded)
             timer.Start();
-        RefreshStatus();
+        QueueStatusRefresh();
     }
 
     public void InstallTemplate()
@@ -236,13 +236,14 @@ internal sealed partial class OutputWorkbench
             destinationSlot = null;
         }
         ClearCurrentOutput();
-        RefreshStatus();
+        QueueStatusRefresh();
     }
 
     public void ResourcesReady(ActiveResourceListRequest request)
     {
         var requestId = (uint)request.GpuId;
-        if (requestId != view.Selection?.EffectiveGpuId || !ReferenceEquals(request.Document, view.Document))
+        if (closed || view.Document.IsClosed || requestId != view.Selection?.EffectiveGpuId ||
+            !ReferenceEquals(request.Document, view.Document))
             return;
 
         eventId = requestId;
@@ -528,8 +529,11 @@ internal sealed partial class OutputWorkbench
             return;
         if (!view.IsVisible)
         {
-            if (Navigation.Flow.View.IsVisible)
+            if (Navigation.Flow.View.IsVisible || Browser.View.IsVisible ||
+                Navigation.EventView.IsVisible || Navigation.TimelineView.IsVisible)
                 Navigation.Tick(view.Selection, false);
+            Browser.SetPreviewAllowed(Navigation.FlowDocumentActive && Browser.View.IsVisible &&
+                !view.IsWorkInProgress && resourcesEvent == eventId);
             return;
         }
 
@@ -542,8 +546,8 @@ internal sealed partial class OutputWorkbench
         TryShowFinal();
         RefreshStatus();
         Navigation.Tick(view.Selection, !view.IsWorkInProgress && (!waitingForOutput || current == null));
-        if (resourcesEvent == eventId && (current == null || !waitingForOutput))
-            Browser.LoadVisiblePreview();
+        Browser.SetPreviewAllowed(Navigation.FlowDocumentActive && !view.IsWorkInProgress &&
+            resourcesEvent == eventId && (current == null || !waitingForOutput));
     }
 
     private void StartAnalysis()
@@ -572,13 +576,32 @@ internal sealed partial class OutputWorkbench
         });
     }
 
+    internal void OnTexturePresented(TextureViewer texture)
+    {
+        if (!closed && waitingForOutput && current != null && WorkbenchHooks.IsCurrentTexture(texture, CanvasEvent, current))
+            QueueStatusRefresh();
+    }
+
+    private void QueueStatusRefresh()
+    {
+        if (closed || statusRefresh != null) return;
+        statusRefresh = view.Dispatcher.InvokeAsync(() =>
+        {
+            statusRefresh = null;
+            if (!closed && !view.Document.IsClosed) RefreshStatus();
+        }, DispatcherPriority.Background);
+    }
+
     private void RefreshStatus()
     {
+        statusRefresh?.Abort();
+        statusRefresh = null;
         var document = view.Document;
         var resourceViewer = ActiveViewer;
         var viewer = resourceViewer.CurrentViewer;
         var texture = viewer as TextureViewerCtrl;
         var textureView = texture?.TextureViewer;
+        if (textureView != null) WorkbenchHooks.WatchTexture(textureView, this);
         var actual = texture?.Test_PipelineItem?.ReferencePoint;
         bool textureMatches = current != null && actual != null && actual.EngineDesc.ApiRef == current.ReferencePoint.EngineDesc.ApiRef &&
             Helpers.AreSameGpuResourceSlot(actual.EngineSlot, current.ReferencePoint.EngineSlot);
@@ -754,8 +777,16 @@ internal sealed partial class OutputWorkbench
 
     private void OnUnloaded(object sender, RoutedEventArgs args)
     {
-        if (!Navigation.Flow.View.IsVisible) timer.Stop();
+        UpdateTimerVisibility();
         Browser.CancelPreview();
+    }
+
+    private void UpdateTimerVisibility()
+    {
+        if (closed || timer == null) return;
+        if (view.IsLoaded && view.IsVisible || Navigation.Flow.View.IsVisible || Browser.View.IsVisible ||
+            Navigation.EventView.IsVisible || Navigation.TimelineView.IsVisible) timer.Start();
+        else timer.Stop();
     }
 
     private async void OnClosed(object? sender, EventArgs args)

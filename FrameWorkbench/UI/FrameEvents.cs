@@ -42,6 +42,10 @@ internal sealed partial class FrameEvents
     private readonly GpuIdMapInfo map;
     private readonly int eventCount;
     private readonly int mappedCount;
+    private readonly HashSet<uint> candidateIds;
+    private int candidateCursor;
+    private Dictionary<int, (Node? Parent, int Depth)>? eventParents;
+    private Dictionary<Node, (Node? Parent, int Depth)>? groupParents;
 
     public FrameEvents(GpuBaseDocument document, EventData data)
     {
@@ -61,6 +65,7 @@ internal sealed partial class FrameEvents
         Roots = BuildLevel(-1, false);
         Candidates = Roots.SelectMany(root => root.Descendants()).Where(node => node.Kind == Kind.Candidate && node.First.HasValue)
             .Select(node => (node.First!.Value, node.Last!.Value, node.Children.First(child => child.Kind == Kind.Draw))).ToArray();
+        candidateIds = Candidates.Select(candidate => candidate.First).ToHashSet();
     }
 
     public EventData Data { get; }
@@ -70,11 +75,42 @@ internal sealed partial class FrameEvents
         eventCount == data.EventCount && mappedCount == data.GpuIdMap.GpuIdToEventIndex.Count;
 
     public bool Confirmed(uint id) => inferred.ContainsKey(id);
+    internal bool IsCandidate(uint id) => candidateIds.Contains(id);
+    internal uint? NextUnconfirmedCandidate()
+    {
+        while (candidateCursor < Candidates.Count && Confirmed(Candidates[candidateCursor].First))
+            candidateCursor++;
+        return candidateCursor < Candidates.Count ? Candidates[candidateCursor].First : null;
+    }
     public void Confirm(uint id, Attachments attachments) => inferred[id] = attachments;
 
     public string? PassName(Node node) => node.Kind == Kind.Candidate
         ? node.First is { } id && inferred.TryGetValue(id, out var attachment) && attachment.Label is { } label ? $"{label}（推断）" : null
         : node.Name;
+
+    internal IEnumerable<(Node Node, int Depth)> Ancestors(int index)
+    {
+        if (eventParents == null || groupParents == null)
+        {
+            eventParents = new();
+            groupParents = new();
+            Index(Roots, null, 0);
+        }
+        for (var current = eventParents.GetValueOrDefault(index); current.Parent is { } parent;
+             current = groupParents[parent])
+            yield return (parent, current.Depth - 1);
+
+        void Index(IEnumerable<Node> nodes, Node? parent, int depth)
+        {
+            foreach (var node in nodes)
+            {
+                if (node.Index is int row) eventParents.TryAdd(row, (parent, depth));
+                if (node.Children.Count == 0) continue;
+                groupParents.Add(node, (parent, depth));
+                Index(node.Children, node, depth + 1);
+            }
+        }
+    }
 
     public static bool TryBounds(EventData data, int index, out Bounds result)
     {

@@ -91,7 +91,19 @@ internal sealed partial class ChatPanel
     {
         using var c = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         using var progress = new ChatRunProgress(c.Token);
-        if (pix.Navigation.IsWholeFrameRequest(turn.Question) &&
+        turn.FrameFlowContinuation = false;
+        if (EventNavigation.IsFrameFlowContinuation(turn.Question))
+        {
+            var prior = owner.Turns.TakeWhile(t => t != turn).LastOrDefault(t => t.FrameFlowAttempt &&
+                pix.Navigation.IsWholeFrameRequest(t.Question) && t.Target.MatchesReplay(turn.Target.Modification, turn.Target.ReplayModId)
+                && t.Target.Capture == turn.Target.Capture);
+            if (prior != null)
+            {
+                turn.FrameFlowContinuation = true;
+                turn.FrameFlowRetryFrom ??= prior.Id;
+            }
+        }
+        if (turn.FrameFlowRetryFrom != null || pix.Navigation.IsWholeFrameRequest(turn.Question) &&
             !System.Text.RegularExpressions.Regex.IsMatch(turn.Question, @"^(?:打开|查看|显示|open|show)", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
         {
             turn.FrameFlowAttempt = true;
@@ -110,6 +122,63 @@ internal sealed partial class ChatPanel
                     turn.Activities.RemoveAt(0);
                 turn.Activities.Add(s);
             }
+        }
+        var project = turn.ProjectId != null && store?.Project?.Id == turn.ProjectId ? store.Project : null;
+        var displayedJobImages = new HashSet<string>(StringComparer.Ordinal);
+
+        bool CurrentScope() => store != null && pix.ChatCurrent(store.CapturePath, turn.Target) &&
+            (project == null || store.Project?.Id == project.Id);
+
+        async Task RefreshJobs(CancellationToken token, bool all = false)
+        {
+            if (project == null) return;
+            var ids = turn.UnrealJobs.Where(job => all || job.Pending || job.Status == "unconfirmed").Select(job => job.Id).ToArray();
+            var states = await Task.Run(() => ids.Select(id =>
+            {
+                token.ThrowIfCancellationRequested();
+                try { return PixUnrealJobs.Read(project, id); }
+                catch (Exception error) when (error is IOException or InvalidOperationException or System.Text.Json.JsonException)
+                { return null; }
+            }).ToArray(), token);
+            for (int index = 0; index < ids.Length; index++)
+            {
+                if (states[index] is { } state)
+                {
+                    if (!ChatUnrealCheckpoint.Record(turn, state)) continue;
+                    Activity($"UE 作业 · {state.Id} · {state.Status}");
+                }
+                else
+                {
+                    int slot = turn.UnrealJobs.FindIndex(job => job.Id == ids[index]);
+                    if (slot < 0 || turn.UnrealJobs[slot].Status == "receipt-unavailable") continue;
+                    turn.UnrealJobs[slot] = turn.UnrealJobs[slot] with
+                    { Status = "receipt-unavailable", Diagnostic = "无法读取该 UE 作业回执，请核对编辑器状态。" };
+                    Activity($"UE 作业 · {ids[index]} · 回执不可读");
+                }
+                Save(owner);
+                renderPending = true;
+            }
+        }
+
+        async Task<bool> WaitForJobs()
+        {
+            if (project == null || !turn.UnrealJobs.Any(job => job.Watch && job.Pending)) return false;
+            progress.WaitForUnreal();
+            Activity("等待已提交的 UE 作业回执");
+            await ChatUnrealCheckpoint.WaitAsync(async token =>
+            {
+                if (!CurrentScope()) throw new IOException("等待 UE 作业时捕获、回放或绑定工程已变化。");
+                await RefreshJobs(token);
+                return turn.UnrealJobs.Any(job => job.Watch && job.Pending);
+            }, progress.Token);
+            return true;
+        }
+
+        string? ResumeInput(string? flow)
+        {
+            string? unreal = project != null ? ChatUnrealCheckpoint.Input(turn, project) : null;
+            if (unreal == null) return flow;
+            return flow == null ? unreal : flow + "\n\n" + unreal;
         }
         try
         {
@@ -136,18 +205,48 @@ internal sealed partial class ChatPanel
             if (!pix.ChatCurrent(store.CapturePath, turn.Target))
                 throw new IOException("取证时捕获已关闭或回放版本已变化。");
 
-            var project = turn.ProjectId != null && store.Project?.Id == turn.ProjectId ? store.Project : null;
+            if (turn.UnrealContinueFrom is { } priorId)
+            {
+                if (project == null || !CurrentScope()) throw new IOException("要继续 UE 作业，请恢复原捕获、回放及绑定工程。");
+                var candidates = turn.Exports.ToArray();
+                var verified = await Task.Run(async () =>
+                {
+                    var valid = new List<PixExportReceipt>();
+                    if (candidates.Length == 0) return valid;
+                    string hash = await PixExportStore.CaptureHash(store.CapturePath, progress.Token);
+                    foreach (var receipt in candidates)
+                    {
+                        try
+                        {
+                            var current = await PixExportStore.Verify(receipt.JobId, hash, progress.Token);
+                            if (current.Source.ReplayVersion == turn.Target.Modification && current.Source.ReplayModId == turn.Target.ReplayModId)
+                                valid.Add(current);
+                        }
+                        catch (Exception error) when (error is IOException or ArgumentException or System.Text.Json.JsonException) { }
+                    }
+                    return valid;
+                }, progress.Token);
+                turn.Exports = verified;
+                foreach (var job in await Task.Run(() => PixUnrealJobs.ResumeJobs(project, turn.Target, priorId, verified, progress.Token), progress.Token))
+                    ChatUnrealCheckpoint.Record(turn, job, submitted: true);
+                await RefreshJobs(progress.Token, all: true);
+                turn.UnrealResumed = true;
+                Save(owner);
+                Activity("核对可复用的 UE 作业和当前捕获导出");
+                await WaitForJobs();
+            }
             var watch = new FlowIssueWatch();
             bool callActive = false, checkPending = false;
             var checks = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(3) };
             checks.Tick += (_, _) =>
             {
-                if (!progress.FrameFlow) return;
+                if (!progress.FrameFlow || progress.WaitingForUnreal) return;
                 if (callActive) checkPending = true; else CheckInterval();
             };
             void CheckInterval()
             {
                 checkPending = false;
+                if (progress.WaitingForUnreal) return;
                 var open = pix.Navigation.InvestigationState(turn);
                 if (open.FirstOrDefault() is { Key: not null } first) watch.Start(first.Key, first.Value);
                 if (watch.Check(open) is { } stuck) progress.StopInvestigation(pix.Navigation.FlowContinuation(turn, stuck).Blocker);
@@ -162,8 +261,8 @@ internal sealed partial class ChatPanel
                 if (before.FirstOrDefault() is { Key: not null } first) watch.Start(first.Key, first.Value);
                 await using var bridge = new PixChatToolPipe(Dispatcher, async (call, token) =>
                 {
-                    if (!pix.ChatCurrent(store.CapturePath, turn.Target))
-                        throw new InvalidOperationException("该轮对话的捕获已切换或回放版本已变化。");
+                    if (!CurrentScope())
+                        throw new InvalidOperationException("该轮对话的捕获、回放或绑定工程已变化。");
                     string name = call["name"]?.ToString() ?? "";
                     bool prepare = name == "pix_prepare_frame_render_flow" ||
                         (name == "pix_open_frame_render_flow" && call["arguments"]?["action"]?.ToString() == "generate");
@@ -172,6 +271,8 @@ internal sealed partial class ChatPanel
                     {
                         _ when prepare => "准备整帧动作",
                         "pix_validate_frame_render_flow" => "校验整帧覆盖",
+                        "pix_get_frame_render_flow" when call["arguments"]?["section"]?.ToString() == "validation"
+                            => "查看整帧校验进度",
                         "pix_publish_frame_render_flow" => "发布流程图",
                         _ => "PIX 取证 · " + name,
                     };
@@ -181,15 +282,16 @@ internal sealed partial class ChatPanel
                     Activity("PIX MCP · " + name);
                     renderPending = true;
                     byte[]? png = null;
+                    bool advances = name is not ("pix_get_unreal_job" or "pix_get_export_status" or "pix_export_resource");
                     try
                     {
-                        var result = await pix.Navigation.ChatTool(turn, call, token, () =>
-                            pix.ChatCurrent(store.CapturePath, turn.Target), SaveTexture, receipt =>
+                        var result = await pix.Navigation.ChatTool(turn, call, token, CurrentScope, SaveTexture, receipt =>
                             {
                                 if (turn.Exports.All(item => item.JobId != receipt.JobId))
                                 {
                                     turn.Exports.Add(receipt);
                                     Save(owner);
+                                    advances = true;
                                 }
                             }, project, delivery =>
                             {
@@ -198,17 +300,28 @@ internal sealed partial class ChatPanel
                                     turn.Deliveries.Add(delivery);
                                     Save(owner);
                                 }
-                            }, turn.HistoryImages ? bytes => png = bytes : null);
-                        if (!pix.ChatCurrent(store.CapturePath, turn.Target))
-                            throw new InvalidOperationException("该轮对话的捕获已切换或回放版本已变化。");
+                            }, turn.HistoryImages ? bytes => png = bytes : null,
+                            unrealScriptGrants.GetValueOrDefault(owner.Id), id => unrealImports.GetValueOrDefault(id), (job, submitted) =>
+                            {
+                                if (!ChatUnrealCheckpoint.Record(turn, job, submitted)) return;
+                                Activity($"UE 作业 · {job.Id} · {job.Status}");
+                                Save(owner);
+                                advances = true;
+                            });
+                        if (!CurrentScope())
+                            throw new InvalidOperationException("该轮对话的捕获、回放或绑定工程已变化。");
                         token.ThrowIfCancellationRequested();
-                        Activity("证据已返回 · " + progress.ToolFinished(name, "已返回", started));
+                        if (png != null && name == "pix_get_unreal_job" && displayedJobImages.Add(ChatStore.Hash(png))) advances = true;
+                        Activity("证据已返回 · " + progress.ToolFinished(name, "已返回", started, advances));
+                        if (result is JsonObject payload && payload["state"]?.ToString() == "running" &&
+                            payload["next"]?.ToString() == "validation" && payload["status"] is { } status)
+                            Activity("整帧校验 · " + status);
                         return PixMcpProtocol.ToolResult(result, png: turn.HistoryImages ? png : null);
                     }
                     catch (Exception error) when (!progress.Token.IsCancellationRequested)
                     {
                         string outcome = error is OperationCanceledException ? "取证超时" : "失败";
-                        Activity(progress.ToolFinished(name, outcome, started));
+                        Activity(progress.ToolFinished(name, outcome, started, advances: false));
                         if (error is ArgumentException or InvalidOperationException or IOException)
                             Activity(FrameFlowText.Limit(error.Message, 320));
                         throw;
@@ -244,7 +357,7 @@ internal sealed partial class ChatPanel
                     }
                 }, progress.Token);
                     Activity("连接 Codex 订阅");
-                    turn.Answer = await CodexChatClient.Run(owner, turn, store, bridge.Name, progress, resume, text =>
+                    turn.Answer = await CodexChatClient.Run(owner, turn, store, bridge.Name, progress, ResumeInput(resume), text =>
                     {
                         turn.Answer = text;
                         renderPending = true;
@@ -253,17 +366,25 @@ internal sealed partial class ChatPanel
                         Activity(message);
                         renderPending = true;
                     });
+                if (await WaitForJobs())
+                {
+                    turn.UnrealResumed = true;
+                    Save(owner);
+                    Activity("UE 作业状态已更新，接续当前任务");
+                    continue;
+                }
                 if (!progress.FrameFlow || turn.PublishedFlow?.AnalysisComplete == true) break;
                 c.Token.ThrowIfCancellationRequested();
                 if (!pix.ChatCurrent(store.CapturePath, turn.Target)) throw new IOException("捕获或回放版本已变化。");
                 var after = pix.Navigation.FlowContinuation(turn);
-                resume = (after.Resume ?? "请准备当前整帧捕获") + "\n继续当前任务，从 review、cards 和已有证据开始。当前待查项：" + after.Blocker;
+                resume = (after.Resume ?? "请准备当前整帧捕获") +
+                    "\n继续当前任务。若 validationRunning，读取 section=validation；否则从 review、cards 和已有证据开始。当前待查项：" + after.Blocker;
                 Activity("继续整帧审阅 · " + after.Blocker);
             }
             }
             finally { checks.Stop(); }
-            if (!pix.ChatCurrent(store.CapturePath, turn.Target))
-                throw new OperationCanceledException("捕获已关闭或回放版本已变化。");
+            if (!CurrentScope())
+                throw new OperationCanceledException("捕获已关闭、回放或绑定工程已变化。");
             turn.State = turn.FrameFlowAttempt && turn.PublishedFlow?.AnalysisComplete != true ? "部分完成" : "完成";
         }
         catch (OperationCanceledException ex)
@@ -283,6 +404,8 @@ internal sealed partial class ChatPanel
         }
         finally
         {
+            try { await RefreshJobs(CancellationToken.None); }
+            catch (IOException error) { Activity("无法保存 UE 状态 · " + error.Message); }
             if (turn.FrameFlowAttempt) pix.Navigation.FinishFlowInvestigation(turn);
             if (turn.PublishedFlow is { AnalysisComplete: false } partial)
                 progress.SetStage($"流程图部分确认 · {partial.ReviewCount} 项待核实");
@@ -482,6 +605,13 @@ internal sealed partial class ChatPanel
                         throw new IOException("请先选择此交付的项目。");
                     Process.Start(new ProcessStartInfo(PixProjectDelivery.Folder(project, delivery)) { UseShellExecute = true });
                 })));
+            foreach (var job in t.UnrealJobs.TakeLast(4))
+                refs.Children.Add(Chip($"UE · {job.Kind} · {job.Status}", job.Diagnostic ?? job.Id, () => Guard(() =>
+                {
+                    if (store?.Project is not { } bound || bound.Id != job.ProjectId)
+                        throw new IOException("请先选择该作业的绑定工程。");
+                    Process.Start(new ProcessStartInfo(PixUnrealJobs.ArtifactDirectory(bound, job.Id)) { UseShellExecute = true });
+                })));
             if (t.PublishedFlow is { } published)
                 refs.Children.Add(Chip("打开已发布流程图", published.Title, () => Guard(() => pix.Navigation.OpenChatPublishedFlow(published))));
             var progressLabel = Caption(activeProgress.TryGetValue(t, out var progress) ? progress.Summary : t.RunSummary ?? "");
@@ -531,7 +661,9 @@ internal sealed partial class ChatPanel
                 turn.Children.Add(error);
             }
             if (t.State is "失败" or "已中断" or "已停止")
-                turn.Children.Add(Chip("重试", "重试当前问题，续用仍有效的整帧草稿", () => Retry(t)));
+                turn.Children.Add(ChatUnrealCheckpoint.CanContinue(t)
+                    ? Chip("继续", "核对已提交的 UE 作业和导出，从检查点继续", () => Retry(t))
+                    : Chip("重试", "重试当前问题，续用仍有效的整帧草稿", () => Retry(t)));
         }
         if (atEnd)
             scroll.ScrollToEnd();
@@ -552,6 +684,13 @@ internal sealed partial class ChatPanel
             s.StartsWith("PIX MCP · pix_prepare_frame_render_flow", StringComparison.Ordinal) ||
             s.StartsWith("PIX MCP · pix_validate_frame_render_flow", StringComparison.Ordinal));
         var target = previous.Target;
+        bool continueUnreal = ChatUnrealCheckpoint.CanContinue(previous);
+        if (continueUnreal && (previous.ProjectId == null || store.Project?.Id != previous.ProjectId ||
+            !pix.ChatCurrent(store.CapturePath, target)))
+        {
+            status.Text = "请先恢复该任务的捕获、回放和绑定工程。";
+            return;
+        }
         if (frame && target.Capture == store.Identity && pix.ChatDocumentActive && !pix.ChatCurrent(store.CapturePath, target))
         {
             var current = pix.Snapshot(store.Identity);
@@ -574,6 +713,9 @@ internal sealed partial class ChatPanel
             ProjectId = previous.ProjectId,
             FrameFlowAttempt = frame,
             FrameFlowRetryFrom = frame && target == previous.Target ? previous.Id : null,
+            UnrealContinueFrom = continueUnreal ? previous.Id : null,
+            UnrealJobs = continueUnreal ? previous.UnrealJobs.ToList() : [],
+            Exports = continueUnreal ? previous.Exports.ToList() : [],
         });
         Save();
         Render();

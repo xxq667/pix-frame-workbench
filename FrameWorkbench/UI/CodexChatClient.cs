@@ -24,6 +24,37 @@ internal sealed class CodexChatClient : IDisposable
     private readonly Task<string> stderr;
     private int sequence;
 
+    private sealed class RpcError : IOException
+    {
+        internal bool RetryAccountRead { get; }
+
+        internal RpcError(string method, JsonNode error) : base($"Codex {method} · {Describe(method, error)}")
+        {
+            string message = ErrorText(error);
+            int? code = error is JsonObject obj && obj["code"] is JsonValue value && value.TryGetValue<int>(out int number) ? number : null;
+            RetryAccountRead = method == "account/read" && !LoginRequired(message) && !RateLimited(message) &&
+                (code is -32603 or -32000 || WorkspaceLookup(message) || TransportError(message));
+        }
+
+        private static string Describe(string method, JsonNode error)
+        {
+            string message = ErrorText(error);
+            if (method == "account/read" && !LoginRequired(message) && !RateLimited(message))
+            {
+                if (WorkspaceLookup(message)) return "暂时无法读取 ChatGPT 工作区连接信息，请稍后重试。";
+                if (TransportError(message)) return "连接 ChatGPT 账号服务失败，请稍后重试。";
+            }
+            return Diagnostic(message);
+        }
+
+        private static string ErrorText(JsonNode error) => error is JsonObject obj
+            ? string.Join(" ", obj["message"]?.ToString(), obj["data"]?.ToJsonString()) : error.ToString();
+
+        private static bool WorkspaceLookup(string message) => Mentions(message, "workspace routing", "workspace discovery", "accounts/check");
+        private static bool TransportError(string message) => Mentions(message, "timed out", "timeout", "network error",
+            "connection reset", "connection refused", "error sending request", "temporarily unavailable", "502", "503", "504");
+    }
+
     private CodexChatClient(string work, string? mcpConfig)
     {
         string executable = CodexClientPath.FindCodex() ?? throw new IOException("未找到 Codex。安装并登录 Codex 后，重新检测订阅。");
@@ -78,14 +109,20 @@ internal sealed class CodexChatClient : IDisposable
     {
         if (message.Contains(PixMcpProtocol.Server, StringComparison.Ordinal) && message.Contains("MCP", StringComparison.OrdinalIgnoreCase))
             return "PIX MCP 未能启动，请检查工作台安装。";
-        if (message.Contains("rate limit", StringComparison.OrdinalIgnoreCase) || message.Contains("quota", StringComparison.OrdinalIgnoreCase)
-            || message.Contains("429", StringComparison.Ordinal))
+        if (RateLimited(message))
             return "订阅额度或速率受限。";
-        if (message.Contains("401", StringComparison.Ordinal) || message.Contains("auth", StringComparison.OrdinalIgnoreCase)
-            || message.Contains("login", StringComparison.OrdinalIgnoreCase))
+        if (LoginRequired(message))
             return "请在 Codex 登录 ChatGPT 订阅后重试。";
         return "请检查 Codex 版本、订阅和网络连接。";
     }
+
+    private static bool Mentions(string message, params string[] terms) =>
+        terms.Any(term => message.Contains(term, StringComparison.OrdinalIgnoreCase));
+
+    private static bool RateLimited(string message) => Mentions(message, "rate limit", "quota", "429");
+
+    private static bool LoginRequired(string message) => Mentions(message, "401", "unauthenticated", "unauthorized",
+        "not authenticated", "not logged in", "login required", "sign in", "invalid credentials", "token expired", "token has expired");
 
     private async Task RejectRequest(JsonObject message, CancellationToken token) => await Send(new
     {
@@ -103,7 +140,7 @@ internal sealed class CodexChatClient : IDisposable
             if (response["method"] == null && response["id"]?.ToString() == id.ToString())
             {
                 if (response["error"] is { } error)
-                    throw new IOException($"Codex {method} · {Diagnostic(error.ToJsonString())}");
+                    throw new RpcError(method, error);
                 return response["result"];
             }
             if (response["id"] != null && response["method"] != null)
@@ -117,7 +154,21 @@ internal sealed class CodexChatClient : IDisposable
     {
         await Call("initialize", new { clientInfo = new { name = "pix_frame_workbench", title = "PIX Frame Workbench", version = "1.0.0" } }, token);
         await Send(new { method = "initialized" }, token);
-        var account = await Call("account/read", new { refreshToken = false }, token);
+    }
+
+    private Task VerifySubscription(CancellationToken token) =>
+        VerifySubscription(stop => Call("account/read", new { refreshToken = false }, stop), token);
+
+    private static async Task VerifySubscription(Func<CancellationToken, Task<JsonNode?>> readAccount, CancellationToken token)
+    {
+        JsonNode? account;
+        try { account = await readAccount(token); }
+        catch (RpcError error) when (error.RetryAccountRead && !token.IsCancellationRequested)
+        {
+            // App-server retries workspace discovery on a later account read.
+            await Task.Delay(TimeSpan.FromMilliseconds(400), token);
+            account = await readAccount(token);
+        }
         if (account?["account"]?["type"]?.ToString() is not ("chatgpt" or "chatgptAuthTokens"))
             throw new IOException("请在 Codex 登录 ChatGPT 订阅后重试。");
     }
@@ -128,6 +179,7 @@ internal sealed class CodexChatClient : IDisposable
         timeout.CancelAfter(TimeSpan.FromSeconds(35));
         using var client = new CodexChatClient(Work, null);
         await client.Initialize(timeout.Token);
+        await client.VerifySubscription(timeout.Token);
         var models = new List<CodexChatModel>();
         var cursors = new HashSet<string>();
         string? cursor = null;
@@ -180,6 +232,7 @@ internal sealed class CodexChatClient : IDisposable
         try
         {
             await client.Initialize(token);
+            await client.VerifySubscription(token);
             var actual = await client.McpConfig(work, token);
             if (actual[PixMcpProtocol.Server] is not JsonObject pix || pix["enabled"]?.GetValue<bool>() != true
                 || pix["command"]?.ToString() != helper || pix["args"] is not JsonArray { Count: 1 } args
@@ -208,6 +261,7 @@ internal sealed class CodexChatClient : IDisposable
         Directory.CreateDirectory(work);
         try
         {
+            progress.PrepareConnection();
             var token = progress.Token;
             progress.SetStage("连接 Codex 订阅");
             using var client = await Connect(work, pipe, progress.FrameFlow, token);
@@ -298,7 +352,7 @@ internal sealed class CodexChatClient : IDisposable
         string skills = string.Join("\n\n", PixChatSkills.Selected(turn.Question).Select(skill => skill.Instructions));
         return [.. retained.AsEnumerable().Reverse().SelectMany(parts => parts),
             Text("本轮问题与证据\n" + question + (skills.Length == 0 ? "" : "\n\n用户选择的 PIX Skill\n" + skills)
-                + (resume == null ? "" : "\n\nPIX 已核对的整帧续跑检查点\n" + resume)), .. currentImages];
+                + (resume == null ? "" : "\n\nPIX 已核对的任务续跑检查点\n" + resume)), .. currentImages];
 
         static JsonObject Text(string text) => new() { ["type"] = "text", ["text"] = text };
     }
@@ -316,7 +370,8 @@ internal sealed class CodexChatClient : IDisposable
             + "要展示 PIX 工具取证图，在 image 字段使用 pix_get_texture_evidence 返回的 attachmentId。"
             + "明确请求整帧分析时，先准备当前捕获，加载 explain-event 的 frame-flow 参考。按原生候选逐连续范围调查，利用批量绑定读取，单项失败时拆分重试。"
             + "从实际 Present 和所有关键中间产出反查写入版本、子资源、参与的 Shader 分量及下游。回放截图由校验器按代表行自动获取；用 evidence 分页取得 evidenceId 并写图注和 channels。"
-            + "主流程零阻塞即可发布。先修阻塞，局部待核实显示在卡上。needsCurrentValidation 或 pendingValidation 且有旧提案时先用 baseRevision 和空 stageUpdates 重新校验。"
+            + "主流程零阻塞即可发布。先修阻塞，局部待核实显示在卡上。校验返回 state=running 或准备结果的 validationRunning 为真时，连续读取 section=validation，直到返回 validated 或明确错误；不要重复提交提案。"
+            + "没有进行中的校验且 needsCurrentValidation 或 pendingValidation 为真时，有旧提案可用 baseRevision 和空 stageUpdates 重新校验。"
             + "按实际 Present 和各队列独立产出界定影响，漏掉最终来源和独立贡献是阻塞。可证明与主流程无关的动态绑定用阶段 localGaps 声明 index、code、resourceId、slot、reason、anchor，保留 Shader 步骤和准确的可见说明。省略无证据连线。"
             + "取证指定对应 findingKey，同一待办最多两种不同路径，有新线索才重复查询。machineComplete 时即使还有局部待办也立即分页读取 cards、card-media，逐卡核对读者可见内容。"
             + "用途隐藏在技术详情时修订可见文字，再检查受影响上下游。为核实的卡片按该修订提交 cardReviews，每项包含 ordinal、conclusion、evidenceIndex、visibleText（卡上原句）、evidenceQuote（该事件的实际 API、格式、槽位 #资源号或 Shader 原文）。两层通过后发布，只有 published 回执表示交付。"
@@ -324,6 +379,10 @@ internal sealed class CodexChatClient : IDisposable
             + "用户要求导出或 UE 画面还原时可调用 pix_export_resource。在回答中标明导出的表示和作业 ID。"
             + "用户要求向项目交付时使用已绑定的项目 ID 与导出作业 ID。用交付回执说明文件所在位置，编辑器导入状态需要另行观察。"
             + "用户要求在 UE 还原时加载 restore-unreal，使用绑定的 .uproject。提交或重新渲染返回 UE 作业 ID，按状态和回执报告实际结果。"
+            + "用户要检查已有 UE 关卡的实际材质时，使用 pix_inspect_unreal_level_materials。复制关卡与指定材质时先用 pix_copy_unreal_level_materials 的 preview 核对路径，再在用户明确要求写入时用 apply，随后轮询 pix_get_unreal_job。遇到 unconfirmed 先检查目标，禁止盲目重复提交。"
+            + "用户要用 PIX 验证 UE 渲染时，从当前回放导出相同渲染阶段的原生纹理，确认参考色彩编码、相机和帧状态后用 pix_compare_unreal_render 指定保存的关卡和相机。使用 pix_get_unreal_job 读取指标并查看差异图。指出仍未对齐的条件，不能用数值代替渲染阶段或动态效果验证。"
+            + "用户要求编辑 UE 时，先通过 pix_query_unreal_editor 的 capabilities 获取该编辑器的操作和参数。优先使用专用编辑的 preview，再按用户请求提交同一预览的 apply。轮询回执并按请求使用 save_packages 编译保存，报出实际写入的包。若工具不覆盖操作，可在用户已启用本会话 UE Python 时运行脚本。脚本将小型 JSON 结果赋给 result，显式保存用户要求的包。回执未确认时先查询项目状态。"
+            + "本轮提交的 UE 作业仍在排队或运行时，完成当前可独立完成的取证后结束本次模型回合，PIX 会等待作业并带着新回执接续，无需连续轮询。继续任务时沿用检查点里的导出和作业。先读最近作业或核对已有目标，按未完成的步骤继续，已完成的写入无需重放。单独查询旧作业状态时直接报告其当前状态。"
             + "仅在用户明确要求单步调试时调用 Shader 步进工具，并先读取 PIX 当前调试位置。"
             + "每轮只分析当前捕获，必要时追问用户。";
         var thread = await Call("thread/start", new

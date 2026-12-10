@@ -15,6 +15,7 @@ public static class WorkbenchHooks
     private static readonly ConditionalWeakTable<PixelHistoryView, OutputWorkbench> EmbeddedPixelHistories = new();
     private static readonly ConditionalWeakTable<GpuBaseDocument, BrowserHost> BrowserHosts = new();
     private static readonly ConditionalWeakTable<TextureViewer, TextureKey> PresentedTextures = new();
+    private static readonly ConditionalWeakTable<TextureViewer, OutputWorkbench> TextureOwners = new();
     private static readonly ConditionalWeakTable<GpuResourceView, PipelineItem> TrackedResources = new();
 
     private sealed class BrowserHost
@@ -125,7 +126,16 @@ public static class WorkbenchHooks
     public static void TexturePresented(TextureViewer viewer, TextureKey key)
     {
         PresentedTextures.Remove(viewer);
-        if (key != null) PresentedTextures.Add(viewer, key);
+        if (key != null)
+        {
+            PresentedTextures.Add(viewer, key);
+            if (TextureOwners.TryGetValue(viewer, out var owner)) owner.OnTexturePresented(viewer);
+        }
+    }
+
+    internal static void WatchTexture(TextureViewer viewer, OutputWorkbench owner)
+    {
+        if (!TextureOwners.TryGetValue(viewer, out _)) TextureOwners.Add(viewer, owner);
     }
 
     internal static bool IsCurrentTexture(TextureViewer viewer, uint gpuId, PipelineItem item) =>

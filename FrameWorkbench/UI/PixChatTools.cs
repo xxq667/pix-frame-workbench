@@ -79,11 +79,21 @@ internal sealed partial class EventNavigation
     internal async Task<JsonNode> ChatTool(ChatTurn turn, JsonObject call, CancellationToken token,
         Func<bool>? captureCurrent = null, Func<ChatTarget, byte[], ChatFile>? saveTexture = null,
         Action<PixExportReceipt>? onExport = null, PixProject? project = null,
-        Action<PixProjectDeliveryReceipt>? onDelivery = null, Action<byte[]>? reviewImage = null)
+        Action<PixProjectDeliveryReceipt>? onDelivery = null, Action<byte[]>? reviewImage = null,
+        PixUnrealScriptGrant? unrealGrant = null, Func<string, PixUnrealImport?>? unrealImport = null,
+        Action<PixUnrealJob, bool>? onUnrealJob = null)
     {
         var target = turn.Target;
+        var unrealOrigin = new PixUnrealJobOrigin(turn.Id, ChatStore.CaptureId(target.Capture), target.Modification, target.ReplayModId)
+        {
+            ResumeJobIds = turn.UnrealResumed ? turn.UnrealJobs.Where(job => job.ProjectId == turn.ProjectId).Select(job => job.Id).ToArray() : [],
+        };
         Check();
         var (tool, arguments) = PixMcpProtocol.Validate(call);
+        if (ResumableDraft(turn, turn.Id)?.Validation?.Running == true &&
+            tool is not (PixTool.GetFrameRenderFlow or PixTool.OpenFrameRenderFlow or PixTool.PrepareFrameRenderFlow
+                or PixTool.ValidateFrameRenderFlow or PixTool.GetContext or PixTool.LoadSkill or PixTool.ListSkills or PixTool.ListCapabilities))
+            throw new InvalidOperationException("整帧校验进行中，请先通过 section=validation 读取校验状态。");
         var proofs = new Dictionary<uint, List<ChatProof>>();
         uint? U32(string key) => arguments[key]?.GetValue<uint>();
         int Number(string key, int fallback = 0) => arguments[key]?.GetValue<int>() ?? fallback;
@@ -104,6 +114,8 @@ internal sealed partial class EventNavigation
             PixTool.OpenFrameRenderFlow when Text("action") == "show" => OpenPublishedFlow(),
             PixTool.OpenFrameRenderFlow or PixTool.PrepareFrameRenderFlow =>
                 await PreparePublishedFlow(turn, arguments["reanalyze"]?.GetValue<bool>() == true, token),
+            PixTool.GetFrameRenderFlow when Text("section") == "validation" =>
+                await ReadFlowValidation(Draft(turn, Text("flowId")), token, TimeSpan.FromSeconds(8)),
             PixTool.GetFrameRenderFlow when Text("section") == "card-media" =>
                 await ReadCardMedia(Draft(turn, Text("flowId")), Number("offset"), Number("count", 6), U32("queue"), reviewImage, token),
             PixTool.GetFrameRenderFlow => ReadFrameFlow(turn, arguments),
@@ -145,10 +157,13 @@ internal sealed partial class EventNavigation
             PixTool.CompileDxilCandidate => await CompileDxilCandidate(),
             PixTool.CreateRestorationBundle => await CreateRestorationBundle(),
             PixTool.InspectUnrealProject => await InspectUnrealProject(),
+            PixTool.InspectUnrealLevelMaterials or PixTool.CopyUnrealLevelMaterials => await LiveUnreal(),
+            PixTool.RunUnrealPython or PixTool.QueryUnrealEditor or PixTool.EditUnrealEditor => await EditUnreal(),
+            PixTool.CompareUnrealRender => await CompareUnrealRender(),
             PixTool.GetUnrealRecipe => PixUnrealRecipe.Describe(),
             PixTool.SubmitUnrealRestoration => await SubmitUnrealRestoration(),
-            PixTool.GetUnrealJob => UnrealJob(cancel: false),
-            PixTool.CancelUnrealJob => UnrealJob(cancel: true),
+            PixTool.GetUnrealJob => await UnrealJob(cancel: false),
+            PixTool.CancelUnrealJob => await UnrealJob(cancel: true),
             PixTool.RenderUnrealRestoration => await RenderUnrealRestoration(),
             _ => throw new InvalidOperationException("该 PIX 工具没有处理程序。"),
         };
@@ -717,7 +732,7 @@ internal sealed partial class EventNavigation
             var selected = Project();
             var editor = await Task.Run(() => PixUnrealEditor.Resolve(selected), token);
             Check();
-            return Text("mode") == "probe" ? PixUnrealJobs.Result(selected, PixUnrealJobs.Probe(selected, editor))
+            return Text("mode") == "probe" ? ReportUnrealJob(selected, PixUnrealJobs.Probe(selected, editor, unrealOrigin))
                 : JsonSerializer.SerializeToNode(new
                 {
                     projectId = selected.Id, descriptor = Path.GetFileName(editor.ProjectFile),
@@ -732,15 +747,91 @@ internal sealed partial class EventNavigation
             string capture = await PixExportStore.CaptureHash(document.FullPath, token);
             var editor = await Task.Run(() => PixUnrealEditor.Resolve(selected), token);
             Check();
-            var job = await PixUnrealJobs.Restore(selected, editor, Text("bundleId")!, capture, arguments["recipe"]!.AsObject(), token);
-            return PixUnrealJobs.Result(selected, job);
+            var job = await PixUnrealJobs.Restore(selected, editor, Text("bundleId")!, capture, arguments["recipe"]!.AsObject(), token, unrealOrigin);
+            return ReportUnrealJob(selected, job);
         }
 
-        JsonNode UnrealJob(bool cancel)
+        async Task<JsonNode> LiveUnreal()
+        {
+            var selected = Project();
+            var editor = await Task.Run(() => PixUnrealEditor.Resolve(selected), token);
+            Check();
+            if (tool == PixTool.CopyUnrealLevelMaterials && Text("mode") == "apply")
+                return ReportUnrealJob(selected, PixUnrealJobs.CopyLevelMaterials(selected, editor, arguments, unrealOrigin));
+            return await PixUnrealLive.Read(editor, arguments, tool == PixTool.InspectUnrealLevelMaterials, token);
+        }
+
+        async Task<JsonNode> CompareUnrealRender()
+        {
+            var selected = Project();
+            var editor = await Task.Run(() => PixUnrealEditor.Resolve(selected), token);
+            string capture = await PixExportStore.CaptureHash(document.FullPath, token);
+            var reference = await PixExportStore.Verify(Text("referenceExportId")!, capture, token);
+            Check();
+            if (reference.Source.ReplayModId != target.ReplayModId || reference.Source.ReplayVersion != target.Modification)
+                throw new ArgumentException("对比参考必须来自当前 PIX 回放版本。请重新导出对应纹理。");
+            return ReportUnrealJob(selected, PixUnrealJobs.CompareRender(selected, editor, reference, arguments, unrealOrigin));
+        }
+
+        async Task<JsonNode> EditUnreal()
+        {
+            var selected = Project();
+            if (tool == PixTool.RunUnrealPython && unrealGrant == null)
+                throw new InvalidOperationException("本会话没有 UE Python 授权，请在 PIX 对话设置中开启。");
+            var editor = await Task.Run(() => PixUnrealEditor.Resolve(selected), token);
+            Check();
+            if (tool == PixTool.RunUnrealPython)
+                return ReportUnrealJob(selected, PixUnrealJobs.RunPython(selected, editor, arguments, unrealGrant!, unrealOrigin));
+            if (tool == PixTool.QueryUnrealEditor)
+            {
+                var query = await PixUnrealLive.Read(editor, arguments, "query", token);
+                if (Text("section") == "capabilities") query["pythonAuthorized"] = unrealGrant?.Allows(selected.Id) == true;
+                return query;
+            }
+
+            bool apply = Text("mode") == "apply";
+            if (apply && Text("previewToken") == null) throw new ArgumentException("应用 UE 编辑前请获取写入预览。");
+            PixUnrealImport? source = null;
+            if (Text("operation") == "import_asset")
+            {
+                var fields = arguments["parameters"]!.AsObject();
+                string id = fields["sourceId"]?.GetValue<string>() ?? throw new ArgumentException("提供导出或登记编号。");
+                switch (fields["source"]?.GetValue<string>())
+                {
+                    case "local":
+                        source = unrealImport?.Invoke(id);
+                        if (source?.ProjectId != selected.Id) throw new ArgumentException("本工程中找不到该本地资源登记。");
+                        break;
+                    case "pix":
+                        var export = await PixExportStore.Verify(id, await PixExportStore.CaptureHash(document.FullPath, token), token);
+                        bool png = export.Kind == "texture" && Path.GetExtension(export.FileName) == ".png" &&
+                            export.Source.Format.EndsWith(" · native PNG", StringComparison.Ordinal);
+                        bool glb = export.Kind == "mesh" && Path.GetExtension(export.FileName) == ".glb";
+                        if (export.Source.ReplayModId != target.ReplayModId || export.Source.ReplayVersion != target.Modification || !(png || glb))
+                            throw new ArgumentException("请使用当前 PIX 回放的原生 PNG 或 GLB 导出。");
+                        source = new PixUnrealImport(id, selected.Id, Path.Combine(PixExportStore.Folder(id), export.FileName),
+                            export.FileName, export.Sha256, export.Bytes);
+                        break;
+                    default: throw new ArgumentException("导入来源应为 pix 或 local。");
+                }
+            }
+            Check();
+            return apply ? ReportUnrealJob(selected, PixUnrealJobs.ApplyEditorEdit(selected, editor, arguments, source, unrealOrigin))
+                : await PixUnrealLive.Read(editor, arguments, "edit-preview", token, source);
+        }
+
+        async Task<JsonNode> UnrealJob(bool cancel)
         {
             var selected = Project();
             string jobId = Text("jobId")!;
-            return PixUnrealJobs.Result(selected, cancel ? PixUnrealJobs.Cancel(selected, jobId) : PixUnrealJobs.Read(selected, jobId));
+            var job = cancel ? PixUnrealJobs.Cancel(selected, jobId) : PixUnrealJobs.Read(selected, jobId);
+            var result = ReportUnrealJob(selected, job, submitted: false);
+            if (Text("image") is { } image && job is { Kind: "compare-render", Status: "completed" })
+            {
+                byte[] preview = await PixUnrealJobs.ComparisonPreview(selected, job, image, token);
+                reviewImage?.Invoke(preview);
+            }
+            return result;
         }
 
         async Task<JsonNode> RenderUnrealRestoration()
@@ -748,7 +839,13 @@ internal sealed partial class EventNavigation
             var selected = Project();
             var editor = await Task.Run(() => PixUnrealEditor.Resolve(selected), token);
             Check();
-            return PixUnrealJobs.Result(selected, PixUnrealJobs.Render(selected, editor, Text("jobId")!));
+            return ReportUnrealJob(selected, PixUnrealJobs.Render(selected, editor, Text("jobId")!, unrealOrigin));
+        }
+
+        JsonNode ReportUnrealJob(PixProject selected, PixUnrealJob job, bool submitted = true)
+        {
+            onUnrealJob?.Invoke(job, submitted);
+            return PixUnrealJobs.Result(selected, job);
         }
 
         async Task<JsonNode> IndexProject()

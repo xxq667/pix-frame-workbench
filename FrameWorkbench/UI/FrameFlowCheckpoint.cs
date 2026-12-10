@@ -147,8 +147,8 @@ internal sealed partial class EventNavigation
                 draft.History.Select(h => new FlowResourceHistory(h.Key, h.Value.Select(u =>
                     new FlowUsageObservation(u.Target.Context.Id, u.Target.Index, u.Id, u.Kind, u.Name, u.Slot)).ToArray())).ToArray(),
                 null, draft.PixelWrites.Values.ToArray(), files, draft.BufferSamples.Select(p => new FlowBufferSample(p.Key, p.Value)).ToArray(), draft.Texels.ToArray());
-            await WriteFlowAtomic(FlowCheckpointFile(hash), JsonSerializer.SerializeToUtf8Bytes(snapshot, FrameFlowText.Json),
-                linked.Token, Current);
+            var bytes = await Task.Run(() => JsonSerializer.SerializeToUtf8Bytes(snapshot, FrameFlowText.Json), linked.Token);
+            await WriteFlowAtomic(FlowCheckpointFile(hash), bytes, linked.Token, Current);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { System.Diagnostics.Trace.TraceWarning("PIX 流程图调查进度: {0}", ex.Message); }
@@ -189,6 +189,7 @@ internal sealed partial class EventNavigation
     internal void FinishFlowInvestigation(ChatTurn turn)
     {
         if (!flowDrafts.TryGetValue(turn.Id, out var draft) || !ReferenceEquals(draft, checkpointOwner)) return;
+        draft.Validation?.Cancel();
         draft.InvestigationEnded = true;
         if (latestPartialFlow is not { IsInvestigating: true } working) return;
         latestPartialFlow = working with { IsInvestigating = false };

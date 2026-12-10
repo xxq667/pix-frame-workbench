@@ -77,12 +77,16 @@ internal sealed class ChatTurn
     public List<ChatFile> Files { get; set; } = [];
     public List<ChatFile> ToolFiles { get; set; } = [];
     public List<PixExportReceipt> Exports { get; set; } = [];
+    public List<ChatUnrealCheckpoint> UnrealJobs { get; set; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? UnrealContinueFrom { get; set; }
+    [JsonIgnore] internal bool UnrealResumed { get; set; }
     public List<PixProjectDeliveryReceipt> Deliveries { get; set; } = [];
     public List<string> Activities { get; set; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? RunSummary { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public FrameFlowPublishReceipt? PublishedFlow { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool FrameFlowAttempt { get; set; }
     [JsonIgnore] public string? FrameFlowRetryFrom { get; set; }
+    [JsonIgnore] public bool FrameFlowContinuation { get; set; }
     public Dictionary<uint, List<ChatProof>> Proofs { get; set; } = [];
     public bool Expanded { get; set; }
 

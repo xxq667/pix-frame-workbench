@@ -2,6 +2,33 @@ using System.Text.Json.Nodes;
 
 namespace FrameWorkbench;
 
+internal sealed class FlowValidation(int totalStages, CancellationToken captureToken)
+{
+    private readonly CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(captureToken);
+    internal CancellationToken Token => stop.Token;
+    internal Task<JsonNode>? Work { get; set; }
+    internal bool Running => Work is { IsCompleted: false };
+    internal int CompletedStages { get; set; }
+    internal int TotalStages { get; } = totalStages;
+    internal int Progress { get; private set; }
+    internal string Status { get; private set; } = "正在保存流程图提案。";
+    internal string? Error { get; set; }
+    internal HashSet<ulong> UnavailableHistories { get; } = [];
+
+    internal void Step(string status)
+    {
+        Status = status;
+        Progress++;
+    }
+
+    internal void Cancel()
+    {
+        if (Running) stop.Cancel();
+    }
+
+    internal void Dispose() => stop.Dispose();
+}
+
 // Owned by one whole-frame request. A different issue cannot move this one's clock.
 internal sealed class FlowIssueWatch(TimeProvider? timeProvider = null)
 {
@@ -90,6 +117,7 @@ internal sealed partial class EventNavigation
     internal Dictionary<string, int> InvestigationState(ChatTurn turn)
     {
         if (ResumableDraft(turn, turn.Id) is not { } d) return new() { ["inventory"] = 0 };
+        if (d.Validation is { Running: true } validation) return new() { ["validation"] = validation.Progress };
         if (d.Validated?.ReviewVersion != FrameFlowDocument.CurrentReviewVersion)
             return new() { ["proposal"] = d.Bindings.Count + d.Shaders.Count };
         var blockers = (d.Validated.Review ?? []).Where(r => r.Blocking).DistinctBy(r => r.Key).ToArray();

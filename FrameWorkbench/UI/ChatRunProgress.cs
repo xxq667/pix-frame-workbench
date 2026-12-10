@@ -4,13 +4,11 @@ internal sealed class ChatRunProgress : IDisposable
 {
     private static readonly TimeSpan SetupLimit = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan IdleLimit = TimeSpan.FromMinutes(2);
-    private static readonly TimeSpan ChatLimit = TimeSpan.FromMinutes(8);
 
     private readonly TimeProvider clock;
     private readonly long startedAt;
     private readonly CancellationTokenSource setup;
     private readonly CancellationTokenSource idle;
-    private readonly CancellationTokenSource total;
     private readonly CancellationTokenSource run;
     private bool started, frameFlow;
     private int toolCalls;
@@ -23,22 +21,40 @@ internal sealed class ChatRunProgress : IDisposable
         clock = timeProvider ?? TimeProvider.System;
         startedAt = clock.GetTimestamp();
         setup = new(SetupLimit, clock);
-        idle = new(IdleLimit, clock);
-        total = new(ChatLimit, clock);
-        run = CancellationTokenSource.CreateLinkedTokenSource(stop, setup.Token, idle.Token, total.Token);
+        idle = new(Timeout.InfiniteTimeSpan, clock);
+        run = CancellationTokenSource.CreateLinkedTokenSource(stop, setup.Token, idle.Token);
     }
 
     internal CancellationToken Token => run.Token;
     internal bool FrameFlow => frameFlow;
-    internal string Summary => $"{stage} · 已用 {clock.GetElapsedTime(startedAt):mm\\:ss} · PIX 调用 {toolCalls} 次"
+    internal bool WaitingForUnreal { get; private set; }
+    internal string Summary => $"{stage} · 已用 {clock.GetElapsedTime(startedAt):hh\\:mm\\:ss} · PIX 调用 {toolCalls} 次"
         + (lastToolResult == null ? "" : " · 最近结果 " + lastToolResult);
 
     internal string? TimeoutMessage => setup.IsCancellationRequested ? "连接或准备超过 45 秒。"
-        : total.IsCancellationRequested ? "达到对话 8 分钟的总时限。"
-        : idle.IsCancellationRequested ? (frameStop ?? "连续 2 分钟没有收到模型输出或 PIX 工具结果。")
+        : idle.IsCancellationRequested ? (frameStop ?? "连续 2 分钟没有收到新模型输出或工具进展。")
         : null;
 
     internal void SetStage(string text) => stage = text;
+
+    internal void PrepareConnection()
+    {
+        Token.ThrowIfCancellationRequested();
+        WaitingForUnreal = false;
+        started = false;
+        idle.CancelAfter(Timeout.InfiniteTimeSpan);
+        setup.CancelAfter(SetupLimit);
+    }
+
+    internal void WaitForUnreal()
+    {
+        Token.ThrowIfCancellationRequested();
+        WaitingForUnreal = true;
+        started = false;
+        setup.CancelAfter(Timeout.InfiniteTimeSpan);
+        idle.CancelAfter(Timeout.InfiniteTimeSpan);
+        SetStage("等待已提交的 UE 作业");
+    }
 
     internal void BeginTurn()
     {
@@ -52,8 +68,6 @@ internal sealed class ChatRunProgress : IDisposable
     {
         if (frameFlow || Token.IsCancellationRequested) return;
         frameFlow = true;
-        total.CancelAfter(Timeout.InfiniteTimeSpan);
-        setup.CancelAfter(Timeout.InfiniteTimeSpan);
         idle.CancelAfter(Timeout.InfiniteTimeSpan);
     }
 
@@ -78,17 +92,16 @@ internal sealed class ChatRunProgress : IDisposable
         return clock.GetTimestamp();
     }
 
-    internal string ToolFinished(string name, string outcome, long timestamp)
+    internal string ToolFinished(string name, string outcome, long timestamp, bool advances = true)
     {
         lastToolResult = $"{name}（{outcome}，{clock.GetElapsedTime(timestamp).TotalSeconds:0.0} 秒）";
-        ModelProgress();
+        if (advances) ModelProgress();
         return lastToolResult;
     }
 
     public void Dispose()
     {
         run.Dispose();
-        total.Dispose();
         idle.Dispose();
         setup.Dispose();
     }

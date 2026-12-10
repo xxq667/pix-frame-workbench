@@ -74,6 +74,7 @@ internal sealed partial class EventNavigation
         public FlowProposal? Proposal { get; set; }
         public string? CaptureHash { get; set; }
         public bool InvestigationEnded { get; set; }
+        public FlowValidation? Validation { get; set; }
     }
 
     private (int Number, int? Id) FlowBank()
@@ -157,6 +158,7 @@ internal sealed partial class EventNavigation
 
     private void SaveFlowDraft(ChatTurn turn, FrameFlowDraft draft)
     {
+        if (!ReferenceEquals(checkpointOwner, draft)) checkpointOwner?.Validation?.Cancel();
         if (flowDrafts.Count >= 8 && !flowDrafts.ContainsKey(turn.Id)) flowDrafts.Remove(flowDrafts.Keys.First());
         flowDrafts[turn.Id] = draft;
         checkpointOwner = draft;
@@ -164,7 +166,8 @@ internal sealed partial class EventNavigation
 
     private async Task<JsonNode> PreparePublishedFlow(ChatTurn turn, bool reanalyze, CancellationToken token)
     {
-        if (ResumableDraft(turn, turn.Id) is { } prepared && (!reanalyze || prepared.Reanalysis))
+        if (ResumableDraft(turn, turn.Id) is { } prepared &&
+            (!reanalyze || prepared.Reanalysis || prepared.Validation?.Running == true))
             return DescribeFlowDraft(prepared, reused: true);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, flowRequests.Token);
         var bank = FlowBank();
@@ -190,6 +193,8 @@ internal sealed partial class EventNavigation
         var review = d.Validated?.Review?.Where(r => r.Blocking).ToArray() ?? [];
         var item = review.FirstOrDefault(r => r.Key == key) ?? review.FirstOrDefault();
         return (DescribeFlowDraft(d, true).ToJsonString(), item != null ? $"{item.Key} · {item.Message} {item.NextAction}" :
+            d.Validation is { Running: true } validation ? validation.Status :
+            d.Validation?.Error is { } error ? error :
             (d.Validated == null ? "等待校验阶段提案。" : "等待逐卡审阅或发布。"));
     }
 
@@ -208,9 +213,11 @@ internal sealed partial class EventNavigation
             blockers = draft.Validated?.Review?.Count(r => r.Blocking), localGaps = draft.Validated?.Review?.Count(r => !r.Blocking),
             needsCurrentValidation = draft.Validated?.ReviewVersion != FrameFlowDocument.CurrentReviewVersion,
             reanalysis = draft.Reanalysis, pendingValidation = draft.Proposal != null && draft.Validated == null,
+            validationRunning = draft.Validation?.Running == true,
             nativeAudit = inventory.Audit?.Select(q => new { q.Queue, q.NativeRows, q.PreviousCount, q.AuditedCount,
                 q.IndirectParents, q.IndirectChildren, added = q.Added.Length, removed = q.Removed.Length }),
-            next = draft.Validated?.AnalysisComplete == true ? "pix_publish_frame_render_flow" : "pix_get_frame_render_flow",
+            next = draft.Validation?.Running == true ? "validation" :
+                draft.Validated?.AnalysisComplete == true ? "pix_publish_frame_render_flow" : "pix_get_frame_render_flow",
         }, FrameFlowText.Json)!;
     }
 
@@ -351,6 +358,8 @@ internal sealed partial class EventNavigation
     private async Task<JsonNode> ValidateFrameFlow(ChatTurn turn, JsonObject args, CancellationToken token)
     {
         var draft = Draft(turn, args["flowId"]?.GetValue<string>());
+        if (draft.Validation is { Running: true })
+            throw new InvalidOperationException("该草稿仍在校验，请读取 section=validation，校验结束后再提交修订。");
         if (args["cardReviews"] is JsonArray decisions)
             return await ReviewFlowCards(draft, args["baseRevision"]?.GetValue<string>(), decisions, token);
         FlowProposal proposal;
@@ -363,9 +372,9 @@ internal sealed partial class EventNavigation
             throw new ArgumentException("阶段总数须介于 1 与捕获原生动作总数之间。");
         var actionSets = draft.Inventory.Actions.GroupBy(a => a.Queue).ToDictionary(g => g.Key, g => g.ToArray());
         var rows = BuildStages(proposal, actionSets, draft);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, flowRequests.Token);
-        // A long replay can be interrupted between attachments. Retain the proposal and revoke its
-        // predecessor before starting I/O, so an exact retry can reuse each successfully acquired fact.
+        token.ThrowIfCancellationRequested();
+        var validation = new FlowValidation(rows.Length, flowRequests.Token);
+        draft.Validation = validation;
         string revision = Guid.NewGuid().ToString("N");
         draft.Revision = revision;
         draft.Proposal = proposal;
@@ -375,11 +384,48 @@ internal sealed partial class EventNavigation
         draft.CardReviews.Clear();
         draft.CommittedGeneration = null;
         turn.PublishedFlow = null;
-        await SaveFlowCheckpoint(draft, linked.Token);
+        validation.Work = RunFlowValidation(turn, draft, proposal, rows, revision, validation);
+        return await ReadFlowValidation(draft, token, TimeSpan.FromSeconds(1));
+    }
+
+    private async Task<JsonNode> RunFlowValidation(ChatTurn turn, FrameFlowDraft draft, FlowProposal proposal,
+        FrameFlowStage[] rows, string revision, FlowValidation validation)
+    {
+        var token = validation.Token;
+        try
+        {
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            return await CheckFlowProposal(turn, draft, proposal, rows, revision, validation, token);
+        }
+        catch (OperationCanceledException)
+        {
+            return FlowValidationFailure("流程图校验已中断，可从保留的草稿重新校验。", state: "cancelled");
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.TraceWarning("PIX 流程图校验: {0}", ex);
+            return FlowValidationFailure(ex is ArgumentException or InvalidOperationException or IOException
+                ? FrameFlowText.Limit(ex.Message, 320) : "PIX 流程图校验失败。", state: "failed");
+        }
+        finally { validation.Dispose(); }
+
+        JsonObject FlowValidationFailure(string message, string state)
+        {
+            validation.Error = message;
+            return new() { ["state"] = state, ["flowId"] = draft.Inventory.Id, ["revisionId"] = revision,
+                ["message"] = message };
+        }
+    }
+
+    private async Task<JsonNode> CheckFlowProposal(ChatTurn turn, FrameFlowDraft draft, FlowProposal proposal,
+        FrameFlowStage[] rows, string revision, FlowValidation validation, CancellationToken token)
+    {
+        await SaveFlowCheckpoint(draft, token);
         var linkReview = new List<FrameFlowReview>();
-        await AttachOutputPreviews(rows, draft, linkReview, linked.Token);
-        var links = await ValidateFlowLinks(draft, proposal.Links ?? [], rows, linked.Token, linkReview);
-        linked.Token.ThrowIfCancellationRequested();
+        await AttachOutputPreviews(rows, draft, linkReview, validation, token);
+        validation.Step("核对资源交接");
+        var links = await ValidateFlowLinks(draft, proposal.Links ?? [], rows, token, linkReview, validation);
+        token.ThrowIfCancellationRequested();
         if (Draft(turn, draft.Inventory.Id) != draft || draft.Revision != revision || draft.BaseGeneration != publishedGeneration)
             throw new InvalidOperationException("流程图修订已变化。");
         var validated = new FrameFlowDocument(CaptureName(), null, draft.Modification, draft.ModId, rows.Sum(r => r.ActionCount),
@@ -393,10 +439,11 @@ internal sealed partial class EventNavigation
         bool machineComplete = review.All(r => !r.Blocking);
         draft.Validated = prepared with { Review = review, ReviewVersion = FrameFlowDocument.CurrentReviewVersion,
             AnalysisComplete = false, NativeAudit = draft.Inventory.Audit };
-        await SaveFlowCheckpoint(draft, linked.Token);
+        await SaveFlowCheckpoint(draft, token);
         PreviewFlowDraft(draft);
         return JsonSerializer.SerializeToNode(new
         {
+            state = "validated",
             flowId = draft.Inventory.Id, revisionId = draft.Revision, stages = rows.Length, actions = draft.Inventory.Actions.Length,
             images = rows.Sum(r => r.Textures.Length), verifiedLinks = links.Length, analysisComplete = false, machineComplete,
             blockers = review.Count(r => r.Blocking), localGaps = review.Count(r => !r.Blocking), next = machineComplete ? "cards" : "review",
@@ -405,6 +452,25 @@ internal sealed partial class EventNavigation
             reviewCount = review.Length, review = review.Take(16),
             gaps = rows.Where(r => !string.IsNullOrWhiteSpace(r.Caveat)).Select(r => new { r.Queue, r.First, r.Caveat }),
         }, FrameFlowText.Json)!;
+    }
+
+    private static async Task<JsonNode> ReadFlowValidation(FrameFlowDraft draft, CancellationToken token, TimeSpan wait)
+    {
+        if (draft.Validation is not { Work: { } work } validation)
+            return new JsonObject { ["state"] = draft.Validated == null ? "idle" : "validated",
+                ["flowId"] = draft.Inventory.Id, ["revisionId"] = draft.Revision,
+                ["machineComplete"] = draft.Validated is { Review: { } review } && review.All(r => !r.Blocking),
+                ["next"] = draft.Validated == null ? "proposal" : "review" };
+        try { return (await work.WaitAsync(wait, token)).DeepClone(); }
+        catch (TimeoutException)
+        {
+            return JsonSerializer.SerializeToNode(new
+            {
+                state = "running", flowId = draft.Inventory.Id, revisionId = draft.Revision,
+                validation.CompletedStages, validation.TotalStages, validation.Status,
+                next = "validation",
+            }, FrameFlowText.Json)!;
+        }
     }
 
     private static FrameFlowStage[] BuildStages(FlowProposal proposal, Dictionary<uint, FlowAction[]> queues,
@@ -483,9 +549,14 @@ internal sealed partial class EventNavigation
                     TimeSpan.FromMilliseconds(100)));
     }
 
+    internal static bool IsFrameFlowContinuation(string question) =>
+        Regex.IsMatch(question, @"^(?:继续(?:提交|发布)|重试(?:提交|发布))[。！!\s]*$",
+            RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+
     private async Task<JsonNode> PublishFrameFlow(ChatTurn turn, string id, string revision, CancellationToken token)
     {
-        if (!IsWholeFrameRequest(turn.Question))
+        if (!IsWholeFrameRequest(turn.Question) &&
+            !(turn.FrameFlowContinuation && IsFrameFlowContinuation(turn.Question)))
             throw new ArgumentException("发布整帧图需要本轮明确请求绘制整帧渲染流程图。局部说明可在对话中显示。");
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, flowRequests.Token);
         var draft = Draft(turn, id);
@@ -544,8 +615,9 @@ internal sealed partial class EventNavigation
     {
         if (closed || flowRestored || flowRestoring || FlowBank().Number != 0 || contexts.Length == 0) return;
         flowRestoring = true;
+        flow?.SetRestoring(true);
         int epoch = flowEpoch;
-        var token = flowLifetime.Token;
+        var token = flowRequests.Token;
         try
         {
             var hash = await CaptureDigest(token);
@@ -555,6 +627,7 @@ internal sealed partial class EventNavigation
             if (publications.Length == 0 && !File.Exists(published) && !File.Exists(partial) && !File.Exists(checkpoint)) return;
             var currentInventory = await ReadFlowInventory(token);
             if (currentInventory.PendingQueues.Length > 0) { epoch = -1; return; }
+            var verifiedImages = new Dictionary<(string? Directory, string? Hash), bool>();
 
             FrameFlowDocument? latest = null, complete = null;
             DateTime publishedAt = File.GetLastWriteTimeUtc(published);
@@ -602,25 +675,38 @@ internal sealed partial class EventNavigation
                 if (!saved.SourceComplete) saved = saved with { Total = inventory.Actions.Length, AnalysisComplete = false };
                 if (!IsRestorable(saved, inventory) ||
                     PublishedFlowImages(saved with { MediaDetails = null }).Any(t => ExactFlowLocation(t.Fact) == null)) return null;
-                var restored = FrameFlowPresentation.Prepare(saved with { Name = CaptureName(), IsInvestigating = false }, inventory);
-                bool accepted = restored.AnalysisComplete && restored.CoverageComplete &&
-                    restored.ReviewVersion == FrameFlowDocument.CurrentReviewVersion &&
-                    restored.Review is { } review && !review.Any(r => r.Blocking) &&
-                    restored.PublishedRevision is { } revision && restored.ReviewDigest == ReviewDigest(restored, hash, revision) &&
-                    restored.CardReviews is { } receipts &&
-                    AllVisibleCardsReviewed(restored, receipts);
+                var input = saved with { Name = CaptureName(), IsInvestigating = false };
+                var (restored, acceptedReview) = await Task.Run(() =>
+                {
+                    var prepared = FrameFlowPresentation.Prepare(input, inventory);
+                    bool accepted = prepared.AnalysisComplete && prepared.CoverageComplete &&
+                        prepared.ReviewVersion == FrameFlowDocument.CurrentReviewVersion &&
+                        prepared.Review is { } review && !review.Any(r => r.Blocking) &&
+                        prepared.PublishedRevision is { } revision && prepared.ReviewDigest == ReviewDigest(prepared, hash, revision) &&
+                        prepared.CardReviews is { } receipts && AllVisibleCardsReviewed(prepared, receipts);
+                    return (prepared, accepted);
+                }, token);
+                bool accepted = acceptedReview;
                 var optional = new List<FrameFlowTexture>();
                 foreach (var image in restored.MediaDetails ?? [])
                     if (ExactFlowLocation(image.Fact) != null &&
-                        await SoundFlowMedia(image, token, restored.PublishedMediaDirectory)) optional.Add(image);
+                        await VerifyImage(image, restored.PublishedMediaDirectory)) optional.Add(image);
                 foreach (var image in PublishedFlowImages(restored with { MediaDetails = null }).DistinctBy(t => t.Sha256))
-                    if (!await SoundFlowMedia(image, token, restored.PublishedMediaDirectory))
+                    if (!await VerifyImage(image, restored.PublishedMediaDirectory))
                     {
                         if (restored.ReviewVersion == FrameFlowDocument.CurrentReviewVersion) return null;
                         accepted = false;
                         break;
                     }
                 return restored with { AnalysisComplete = accepted, MediaDetails = optional.ToArray() };
+            }
+
+            async Task<bool> VerifyImage(FrameFlowTexture image, string? directory)
+            {
+                var key = (directory, image.Sha256);
+                if (!verifiedImages.TryGetValue(key, out bool valid))
+                    verifiedImages[key] = valid = await Task.Run(() => SoundFlowMedia(image, token, directory), token);
+                return valid;
             }
         }
         catch (OperationCanceledException) { }
@@ -631,17 +717,18 @@ internal sealed partial class EventNavigation
         finally
         {
             flowRestoring = false;
+            flow?.SetRestoring(false);
             if (epoch == flowEpoch) flowRestored = true;
         }
     }
 
-    private static async Task<T?> ReadFlowStore<T>(string path, CancellationToken token)
+    private static Task<T?> ReadFlowStore<T>(string path, CancellationToken token) => Task.Run(async () =>
     {
         var info = new FileInfo(path);
         if (!info.Exists) return default;
         if (info.Length > 96 * 1024 * 1024) throw new IOException("流程图缓存超出大小限制。");
-        return JsonSerializer.Deserialize<T>(await File.ReadAllBytesAsync(path, token), FrameFlowText.Json);
-    }
+        return JsonSerializer.Deserialize<T>(await File.ReadAllBytesAsync(path, token).ConfigureAwait(false), FrameFlowText.Json);
+    }, token);
 
     private FrameFlowDocument? NextFlowEdition
     {

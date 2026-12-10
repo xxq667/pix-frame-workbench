@@ -137,7 +137,7 @@ internal sealed partial class FrameFlowPanel
             cancelExport.Visibility = Visibility.Collapsed;
             exportRequest = null;
             save.IsEnabled = diagram != null;
-            QueueVisiblePreviews();
+            QueueViewportUpdate();
         }
 
         StackPanel NewPage()

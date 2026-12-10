@@ -82,7 +82,7 @@ internal sealed partial class FrameFlowPanel
         return arrow;
     }
 
-    private static void ConfigureList(ListBox list)
+    internal static void ConfigureList(ListBox list)
     {
         // The native PIX theme can supply a ListBox style without an ItemsPresenter.
         var scroll = new FrameworkElementFactory(typeof(ScrollViewer)) { Name = "PART_ScrollViewer" };

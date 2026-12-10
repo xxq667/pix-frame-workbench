@@ -79,6 +79,7 @@ internal sealed partial class EventNavigation
 {
     private FrameFlowPanel? flow;
     private FrameFlowDocument? flowDocument;
+    internal bool FlowDocumentActive { get; private set; } = true;
     internal event Func<bool>? OpenFlowRequested;
     private bool RequestFlowWindow()
     {
@@ -114,6 +115,7 @@ internal sealed partial class EventNavigation
             if (flow != null) return flow;
             var panel = flow = new FrameFlowPanel(this);
             panel.SetDocument(flowDocument);
+            panel.SetRestoring(flowRestoring);
             return panel;
         }
     }
@@ -124,8 +126,15 @@ internal sealed partial class EventNavigation
 
     internal void FlowDocumentDeactivated()
     {
+        FlowDocumentActive = false;
         InvalidateFlowRequests();
         flow?.CancelOperations();
+    }
+
+    internal void FlowDocumentActivated()
+    {
+        FlowDocumentActive = true;
+        flow?.QueueViewportUpdate();
     }
 
     private static bool CompatibleViews(PassFact writer, PassFact reader)
@@ -232,21 +241,13 @@ internal sealed partial class EventNavigation
             FrameFlowText.Hash(JsonSerializer.Serialize(new { Version = FrameFlowDocument.Version, texture.Fact.Queue, texture.Fact.Index,
                 texture.Fact.Global, texture.Fact.Resource, texture.Binding, texture.Point, texture.Channel, texture.Range,
                 texture.RendererVersion, Style = 3 }, FrameFlowText.Json)) + ".png");
-        string? cached = provedPath ?? imagePath;
-        if (cached != null && File.Exists(cached))
+        if (provedPath != null || imagePath != null)
         {
-            try
-            {
-                if (new FileInfo(cached).Length <= 8 * 1024 * 1024)
-                {
-                    var bytes = await File.ReadAllBytesAsync(cached, token);
-                    RequireCurrent(diagram, token);
-                    if (provedPath == null || ChatStore.Hash(bytes) == texture.Sha256)
-                        return new(provedPath == null ? ChatAnnotation.Decode(bytes) : DecodeFlowMedia(texture, bytes));
-                }
-            }
-            catch (Exception ex) when (ex is IOException or NotSupportedException or ArgumentException or UnauthorizedAccessException)
-            { System.Diagnostics.Trace.TraceWarning("PIX 流程图缩略图缓存: {0}", ex.Message); }
+            var cached = await Task.Run(() => provedPath != null
+                ? ReadCachedPreview(provedPath, texture.Sha256, texture, token)
+                : ReadCachedPreview(imagePath, null, texture, token), token);
+            RequireCurrent(diagram, token);
+            if (cached != null) return new(cached);
         }
         if (!FlowReplayReady) return new(null, "等待 PIX 回放");
         var item = await ResolveFlowTexture(diagram, texture, token);
@@ -259,21 +260,39 @@ internal sealed partial class EventNavigation
         {
             try
             {
-                var bytes = ChatAnnotation.Encode(bitmap);
-                Directory.CreateDirectory(Path.GetDirectoryName(imagePath)!);
-                var temp = imagePath + "." + Guid.NewGuid().ToString("N");
-                try
+                await Task.Run(async () =>
                 {
-                    await File.WriteAllBytesAsync(temp, bytes, token);
-                    RequireCurrent(diagram, token);
-                    File.Move(temp, imagePath, overwrite: true);
-                }
-                finally { File.Delete(temp); }
+                    var bytes = ChatAnnotation.Encode(bitmap);
+                    await WriteFlowAtomic(imagePath, bytes, token).ConfigureAwait(false);
+                }, token);
+                RequireCurrent(diagram, token);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             { System.Diagnostics.Trace.TraceWarning("PIX 流程图缩略图缓存: {0}", ex.Message); }
         }
         return new(bitmap);
+    }
+
+    private static async Task<BitmapSource?> ReadCachedPreview(string? path, string? hash,
+        FrameFlowTexture texture, CancellationToken token)
+    {
+        if (path == null) return null;
+        try
+        {
+            byte[]? bytes = hash != null
+                ? await ReadVerifiedFlowMedia(path, hash, token).ConfigureAwait(false)
+                : new FileInfo(path) is { Exists: true, Length: > 0 and <= 8 * 1024 * 1024 }
+                    ? await File.ReadAllBytesAsync(path, token).ConfigureAwait(false) : null;
+            if (bytes == null) return null;
+            token.ThrowIfCancellationRequested();
+            return hash == null ? ChatAnnotation.Decode(bytes) : DecodeFlowMedia(texture, bytes);
+        }
+        catch (Exception ex) when (ex is IOException or NotSupportedException or ArgumentException or
+            UnauthorizedAccessException or FormatException or System.Runtime.InteropServices.COMException)
+        {
+            System.Diagnostics.Trace.TraceWarning("PIX 流程图缩略图缓存: {0}", ex.Message);
+            return null;
+        }
     }
 
     private static BitmapSource DecodeFlowMedia(FrameFlowTexture texture, byte[] bytes)
@@ -310,8 +329,13 @@ internal sealed partial class OutputWorkbench
 
     private void OnFlowDocumentChanged(object? sender, ActiveDocumentChangedEventArgs change)
     {
-        if (!closed && OwnsChatDocument(change.OldDocument) && !OwnsChatDocument(change.NewDocument))
+        if (closed) return;
+        if (OwnsChatDocument(change.NewDocument)) Navigation.FlowDocumentActivated();
+        else if (OwnsChatDocument(change.OldDocument))
+        {
             Navigation.FlowDocumentDeactivated();
+            Browser.CancelPreview();
+        }
     }
 
     private void ShowFrameFlow() => ShowFrameFlowAndConfirm();

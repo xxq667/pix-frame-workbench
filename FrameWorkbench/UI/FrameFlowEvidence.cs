@@ -135,13 +135,14 @@ internal sealed partial class EventNavigation
     }
 
     private async Task<PassHandoff[]> ValidateFlowLinks(FrameFlowDraft draft, FlowLinkProposal[] proposals,
-        FrameFlowStage[] stages, CancellationToken token, List<FrameFlowReview>? review = null)
+        FrameFlowStage[] stages, CancellationToken token, List<FrameFlowReview>? review = null, FlowValidation? validation = null)
     {
         var links = new List<PassHandoff>();
         FenceRow[]? synchronization = null;
         foreach (var edge in proposals.Distinct())
         {
             token.ThrowIfCancellationRequested();
+            if (edge != null) validation?.Step($"核对资源 #{edge.ResourceId} 的交接");
             try { await CheckLink(edge); }
             catch (ArgumentException ex) when (review != null && edge != null)
             {
@@ -151,7 +152,7 @@ internal sealed partial class EventNavigation
             }
         }
 
-        async Task CheckLink(FlowLinkProposal edge)
+        async Task CheckLink(FlowLinkProposal? edge)
         {
             if (edge == null || !ulong.TryParse(edge.ResourceId, NumberStyles.None, CultureInfo.InvariantCulture, out var resource))
                 throw new ArgumentException("资源连线须引用经过取证的 PIX 资源 ID。");
@@ -203,7 +204,7 @@ internal sealed partial class EventNavigation
 
         async Task<Usage[]> GetHistory(ulong resource)
         {
-            return await FlowHistory(draft, resource, token) ??
+            return await FlowHistory(draft, resource, token, validation) ??
                 throw new ArgumentException($"资源 #{resource} 缺少可定位的 PIX 读写历史。");
         }
 

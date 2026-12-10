@@ -62,6 +62,14 @@ internal sealed partial class ChatPanel : DockPanel
     private Window? monitor;
     private TextBox? monitorText;
     private ChatTurn? editing;
+    private readonly Dictionary<string, PixUnrealScriptGrant> unrealScriptGrants = new();
+    private readonly Dictionary<string, PixUnrealImport> unrealImports = new(StringComparer.Ordinal);
+
+    private void RevokeUnrealGrants()
+    {
+        foreach (var grant in unrealScriptGrants.Values) grant.Revoke();
+        unrealScriptGrants.Clear();
+    }
 
     private static TextBlock Line(string s) =>
         new()
@@ -365,6 +373,7 @@ internal sealed partial class ChatPanel : DockPanel
             Pump();
         else if (pix.OwnsChatDocument(change.OldDocument))
         {
+            RevokeUnrealGrants();
             StopShaderWatch();
             InterruptStaleTurns(documentChanged: true);
         }
@@ -477,6 +486,7 @@ internal sealed partial class ChatPanel : DockPanel
         )
             return;
         var old = thread;
+        if (unrealScriptGrants.Remove(old.Id, out var grant)) grant.Revoke();
         if (running.TryGetValue(old.Id, out var c))
             c.Cancel();
         Guard(() =>
@@ -732,12 +742,61 @@ internal sealed partial class ChatPanel : DockPanel
         {
             var projectLabel = Line(ProjectLabel());
             panel.Children.Add(projectLabel);
+            string? chatId = thread?.Id;
+            var pythonAccess = new CheckBox
+            {
+                Content = "允许本会话执行 UE Python",
+                IsChecked = chatId != null && unrealScriptGrants.ContainsKey(chatId),
+                IsEnabled = chatId != null && currentStore.Project is { Editor: "Unreal" },
+                Margin = new Thickness(3, 6, 3, 2),
+            };
+            panel.Children.Add(pythonAccess);
+            var pythonExplanation = Line("脚本继承 UE 编辑器的本机权限，包括访问文件和启动程序。授权在切换工程、关闭对话或重启 PIX 后失效。");
+            pythonExplanation.TextWrapping = TextWrapping.Wrap;
+            panel.Children.Add(pythonExplanation);
+            pythonAccess.Checked += (_, _) =>
+            {
+                if (chatId != null && currentStore.Project is { Editor: "Unreal" } selected)
+                    unrealScriptGrants[chatId] = new PixUnrealScriptGrant(selected.Id);
+            };
+            pythonAccess.Unchecked += (_, _) =>
+            {
+                if (chatId != null && unrealScriptGrants.Remove(chatId, out var grant)) grant.Revoke();
+            };
+            void UpdateProject(PixProject? selected)
+            {
+                currentStore.SelectProject(selected);
+                RevokeUnrealGrants();
+                unrealImports.Clear();
+                pythonAccess.IsChecked = false;
+                pythonAccess.IsEnabled = chatId != null && selected is { Editor: "Unreal" };
+                projectLabel.Text = ProjectLabel();
+            }
+            panel.Children.Add(Button("选择 UE 导入文件", "为当前工程登记一个本地资源，凭编号导入", async () =>
+            {
+                if (currentStore.Project is not { Editor: "Unreal" } selected) return;
+                var picker = new Microsoft.Win32.OpenFileDialog
+                {
+                    Title = "选择 UE 导入文件", Filter = "UE 资源 (*.png;*.tga;*.fbx;*.glb)|*.png;*.tga;*.fbx;*.glb",
+                };
+                if (picker.ShowDialog(dialog) != true) return;
+                try
+                {
+                    var source = await PixUnrealImport.Register(selected.Id, picker.FileName, lifetime.Token);
+                    if (currentStore.Project?.Id != selected.Id || closing) return;
+                    unrealImports[source.Id] = source;
+                    input.AppendText($"\nUE 导入文件 {source.Name}，登记编号 {source.Id}。");
+                    feedback.Text = $"已登记 {source.Name}";
+                }
+                catch (Exception error) when (error is IOException or ArgumentException or UnauthorizedAccessException)
+                { feedback.Text = error.Message; }
+                catch (OperationCanceledException) { }
+            }));
             panel.Children.Add(Button("选择 Unreal 工程", "选择 .uproject 并绑定到当前捕获", () => Guard(() =>
             {
                 var descriptor = new Microsoft.Win32.OpenFileDialog { Title = "选择 Unreal 工程", Filter = "Unreal 工程 (*.uproject)|*.uproject" };
                 if (descriptor.ShowDialog(dialog) == true)
-                    currentStore.SelectProject(PixProject.CreateUnreal(descriptor.FileName));
-                projectLabel.Text = ProjectLabel();
+                    UpdateProject(PixProject.CreateUnreal(descriptor.FileName));
             })));
             panel.Children.Add(Button("指定 Unreal Editor", "为当前工程指定 UnrealEditor-Cmd.exe", () => Guard(() =>
             {
@@ -752,14 +811,12 @@ internal sealed partial class ChatPanel : DockPanel
                 {
                     var configured = selected with { EditorExecutable = executable.FileName };
                     PixUnrealEditor.Resolve(configured);
-                    currentStore.SelectProject(configured);
-                    projectLabel.Text = ProjectLabel();
+                    UpdateProject(configured);
                 }
             })));
             panel.Children.Add(Button("解除项目绑定", "清除当前捕获的工程选择", () => Guard(() =>
             {
-                currentStore.SelectProject(null);
-                projectLabel.Text = ProjectLabel();
+                UpdateProject(null);
             })));
 
             string ProjectLabel() => currentStore.Project is { } active
@@ -782,6 +839,8 @@ internal sealed partial class ChatPanel : DockPanel
     internal void Close()
     {
         closing = true;
+        RevokeUnrealGrants();
+        unrealImports.Clear();
         StopShaderWatch();
         CapacityAvailable -= Pump;
         if (documents != null)

@@ -1,9 +1,11 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Microsoft.PIX;
 using Microsoft.PIX.Engine.TypeDefs;
 
@@ -23,17 +25,72 @@ internal sealed class TextureBrowser
     private readonly TextBlock empty = new() { Margin = new Thickness(9), TextWrapping = TextWrapping.Wrap };
     private readonly Dictionary<PreviewKey, ImageSource?> cache = new();
     private readonly Queue<PreviewKey> cacheOrder = new();
+    private readonly HashSet<CardVisual> realized = [];
+    private Entry[] entries = [];
     private PipelineItem[] resources = [];
     private PixGpuResourceSlot? selected;
     private bool dispatch;
     private uint eventId = uint.MaxValue;
     private int version;
+    private long lastEventChange;
     private bool rebuilding;
     private bool choosing;
+    private bool rebuildQueued;
+    private bool entriesDirty = true;
+    private bool previewAllowed;
+    private bool previewQueued;
+    private ScrollViewer? scroll;
     private BackgroundRequest? outstanding;
 
-    private readonly record struct PreviewKey(uint Event, PixGpuResourceSlot Slot, ulong Resource, ulong View, int Format, int Modification);
-    private sealed record Card(PipelineItem Item, Image Image, TextBlock PreviewText, PreviewKey Key);
+    private readonly record struct PreviewKey(uint Event, PixGpuResourceSlot Slot, ulong Resource, ulong View, int Format,
+        int Modification, int? ModificationId);
+    private sealed record Entry(TextureBrowser Owner, PipelineItem Item, PreviewKey Key);
+    private sealed record Card(Image Image, TextBlock PreviewText);
+
+    private sealed class CardVisual : ContentControl
+    {
+        public Entry? Entry { get; private set; }
+        public Card? Card { get; private set; }
+
+        public CardVisual()
+        {
+            HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            Loaded += (_, _) => Bind();
+            Unloaded += (_, _) => Unbind();
+            DataContextChanged += (_, _) => { if (IsLoaded) Bind(); };
+            PreviewMouseLeftButtonDown += (_, _) =>
+            {
+                if (Entry is { } entry && ReferenceEquals(entry.Owner.cards.SelectedItem, entry) && !entry.Owner.entriesDirty)
+                    entry.Owner.select(entry.Item);
+            };
+        }
+
+        protected override Size MeasureOverride(Size constraint)
+        {
+            Bind();
+            return base.MeasureOverride(constraint);
+        }
+
+        private void Bind()
+        {
+            if (ReferenceEquals(Entry, DataContext) && Entry != null) return;
+            Unbind();
+            if (DataContext is not Entry entry) return;
+            Entry = entry;
+            (Content, Card) = entry.Owner.CreateCard(entry, this);
+            entry.Owner.realized.Add(this);
+            entry.Owner.QueuePreview();
+        }
+
+        private void Unbind()
+        {
+            Entry?.Owner.realized.Remove(this);
+            Entry = null;
+            Card = null;
+            Content = null;
+            ContextMenu = null;
+        }
+    }
     private sealed record StageChoice(string Name, PixPipelineStageType? Stage, bool Default = false)
     {
         public override string ToString() => Name;
@@ -56,12 +113,23 @@ internal sealed class TextureBrowser
         groups.SelectionChanged += (_, args) =>
         {
             if (ReferenceEquals(args.Source, groups))
-                Rebuild();
+                QueueRebuild();
         };
-        filter.SelectionChanged += (_, _) => { if (!rebuilding) Rebuild(); };
+        filter.SelectionChanged += (_, _) => { if (!rebuilding) QueueRebuild(); };
         AutomationProperties.SetName(filter, "着色器阶段");
         AutomationProperties.SetName(cards, "当前事件的纹理和缓冲区");
-        ScrollViewer.SetHorizontalScrollBarVisibility(cards, ScrollBarVisibility.Disabled);
+        FrameFlowPanel.ConfigureList(cards);
+        cards.ItemTemplate = new DataTemplate { VisualTree = new FrameworkElementFactory(typeof(CardVisual)) };
+        var itemStyle = new Style(typeof(ListBoxItem));
+        itemStyle.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
+        cards.ItemContainerStyle = itemStyle;
+        VirtualizingPanel.SetIsVirtualizing(cards, true);
+        VirtualizingPanel.SetVirtualizationMode(cards, VirtualizationMode.Recycling);
+        VirtualizingPanel.SetScrollUnit(cards, ScrollUnit.Pixel);
+        VirtualizingPanel.SetCacheLengthUnit(cards, VirtualizationCacheLengthUnit.Page);
+        VirtualizingPanel.SetCacheLength(cards, new VirtualizationCacheLength(0.25));
+        cards.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, _) => QueuePreview()));
+        cards.Unloaded += (_, _) => scroll = null;
         DockPanel.SetDock(filter, Dock.Top);
         DockPanel.SetDock(empty, Dock.Top);
         body.Children.Add(filter);
@@ -69,11 +137,19 @@ internal sealed class TextureBrowser
         body.Children.Add(cards);
         cards.SelectionChanged += (_, _) =>
         {
-            if (!rebuilding && !choosing && cards.SelectedItem is ListBoxItem { Tag: Card card })
-                select(card.Item);
+            if (!entriesDirty && !rebuilding && !choosing && cards.SelectedItem is Entry entry)
+                select(entry.Item);
         };
-        View.IsVisibleChanged += (_, _) => { if (!View.IsVisible) CancelPreview(); };
-        Rebuild();
+        View.IsVisibleChanged += (_, _) =>
+        {
+            if (!View.IsVisible) CancelPreview();
+            else
+            {
+                if (entriesDirty) QueueRebuild();
+                QueuePreview();
+            }
+        };
+        output.Content = body;
     }
 
     public DockPanel View { get; }
@@ -105,33 +181,52 @@ internal sealed class TextureBrowser
         if (next == eventId && ReferenceEquals(items, resources) && isDispatch == dispatch)
             return;
         eventId = next;
+        lastEventChange = Stopwatch.GetTimestamp();
         resources = items;
         dispatch = isDispatch;
-        Rebuild();
+        CancelPreview();
+        QueueRebuild();
     }
 
     public void MarkSlot(PixGpuResourceSlot? slot)
     {
         selected = slot;
+        if (entriesDirty) return;
+        if (cards.SelectedItem is Entry existing && slot.HasValue && Helpers.AreSameGpuResourceSlot(existing.Key.Slot, slot))
+            return;
         choosing = true;
         try
         {
-            cards.SelectedItem = slot.HasValue ? cards.Items.OfType<ListBoxItem>().FirstOrDefault(item =>
-                item.Tag is Card card && Helpers.AreSameGpuResourceSlot(card.Key.Slot, slot)) : null;
+            cards.SelectedItem = slot.HasValue ? entries.FirstOrDefault(entry => Helpers.AreSameGpuResourceSlot(entry.Key.Slot, slot)) : null;
         }
         finally { choosing = false; }
     }
 
+    private void QueueRebuild()
+    {
+        entriesDirty = true;
+        if (rebuilding || rebuildQueued || !View.IsVisible) return;
+        cards.IsEnabled = false;
+        rebuildQueued = true;
+        _ = View.Dispatcher.InvokeAsync(() =>
+        {
+            rebuildQueued = false;
+            if (View.IsVisible && !document.IsClosed) Rebuild();
+        }, DispatcherPriority.Background);
+    }
+
     private void Rebuild()
     {
-        CancelPreview();
         var showInputs = groups.SelectedItem == input;
         rebuilding = true;
         try
         {
-            if (output.Content == body) output.Content = null;
-            if (input.Content == body) input.Content = null;
-            (showInputs ? input : output).Content = body;
+            var tab = showInputs ? input : output;
+            if (tab.Content != body)
+            {
+                (showInputs ? output : input).Content = null;
+                tab.Content = body;
+            }
             filter.Visibility = showInputs ? Visibility.Visible : Visibility.Collapsed;
             var choice = filter.SelectedItem as StageChoice;
             var stage = dispatch ? PixPipelineStageType.PIX_PIPELINE_STAGE_CS : PixPipelineStageType.PIX_PIPELINE_STAGE_PS;
@@ -145,22 +240,31 @@ internal sealed class TextureBrowser
             var items = showInputs
                 ? resources.Where(item => IsInput(item) && (!selectedStage.HasValue || item.ReferencePoint.EngineSlot.Stage.Type == selectedStage))
                 : resources.Where(item => OutputWorkbench.OutputRank(item) != int.MaxValue);
-            cards.Items.Clear();
-            foreach (var item in items.OrderBy(item => showInputs ? (int)item.ReferencePoint.EngineSlot.Stage.Type : OutputWorkbench.OutputRank(item))
-                         .ThenBy(item => item.ReferencePoint.EngineSlot.Space).ThenBy(item => item.ReferencePoint.EngineSlot.Index))
-                cards.Items.Add(CreateCard(item));
+            var modification = document.ModManager.ActiveMod;
+            entries = items.OrderBy(item => showInputs ? (int)item.ReferencePoint.EngineSlot.Stage.Type : OutputWorkbench.OutputRank(item))
+                .ThenBy(item => item.ReferencePoint.EngineSlot.Space).ThenBy(item => item.ReferencePoint.EngineSlot.Index)
+                .Select(item =>
+                {
+                    var info = item.ReferencePoint;
+                    var desc = info.EngineDesc;
+                    return new Entry(this, item, new PreviewKey(eventId, info.EngineSlot, desc.Id, desc.ApiRef, desc.FormatX,
+                        modification?.ApplicationNumber ?? 0, modification?.Id));
+                }).ToArray();
+            cards.ItemsSource = entries;
+            entriesDirty = false;
             empty.Text = eventId == uint.MaxValue ? "请选择事件" : showInputs ? "此阶段没有已绑定的输入纹理或缓冲区" : "此事件没有已绑定的输出";
-            empty.Visibility = cards.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            empty.Visibility = entries.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             MarkSlot(selected);
         }
-        finally { rebuilding = false; }
+        finally { rebuilding = false; cards.IsEnabled = true; }
+        QueuePreview();
     }
 
-    private ListBoxItem CreateCard(PipelineItem item)
+    private (FrameworkElement Content, Card Card) CreateCard(Entry entry, CardVisual container)
     {
+        var item = entry.Item;
         var info = item.ReferencePoint;
         var desc = info.EngineDesc;
-        var key = new PreviewKey(eventId, info.EngineSlot, desc.Id, desc.ApiRef, desc.FormatX, document.ModManager.ActiveMod?.ApplicationNumber ?? 0);
         var image = new Image { Stretch = Stretch.Uniform };
         bool texture = IsImage(item);
         var caption = new TextBlock { Text = texture ? "等待预览" : "Buffer", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
@@ -176,61 +280,89 @@ internal sealed class TextureBrowser
         var height = desc.Image.ViewHeight > 0 ? desc.Image.ViewHeight : desc.Image.Height;
         var metadata = texture ? $"{width} × {height} · {Format(item)}" : $"{desc.SizeBytes:N0} B · {Format(item)}";
         layout.Children.Add(new TextBlock { Text = metadata, TextTrimming = TextTrimming.CharacterEllipsis, Opacity = 0.75 });
-        var card = new Card(item, image, caption, key);
-        var container = new ListBoxItem { Content = layout, Tag = card, ToolTip = $"{Name(item)} · {metadata}" };
+        var card = new Card(image, caption);
+        container.ToolTip = $"{Name(item)} · {metadata}";
         AutomationProperties.SetName(container, $"{SlotName(info.EngineSlot)} {Name(item)}");
-        container.PreviewMouseLeftButtonDown += (_, _) => { if (container.IsSelected) select(item); };
         var menu = new ContextMenu();
         foreach (bool fixedEvent in new[] { false, true })
         {
             var command = new MenuItem { Header = fixedEvent ? "固定此刻" : "追踪资源", IsEnabled = item.Resource != null };
-            command.Click += (_, _) => openTab(item, fixedEvent);
+            command.Click += (_, _) =>
+            {
+                if (!entriesDirty && ReferenceEquals(container.Entry, entry))
+                {
+                    CancelPreview();
+                    openTab(item, fixedEvent);
+                }
+            };
             menu.Items.Add(command);
         }
         container.ContextMenu = menu;
-        if (cache.TryGetValue(key, out var cached))
+        if (cache.TryGetValue(entry.Key, out var cached))
             Paint(card, cached);
-        return container;
+        return (layout, card);
     }
 
     public void CancelPreview()
     {
         version++;
+        previewAllowed = false;
         outstanding?.Cancel();
     }
 
-    public async void LoadVisiblePreview()
+    public void SetPreviewAllowed(bool allowed)
     {
-        if (outstanding != null || !View.IsVisible || !document.IsAnalysisRunning || document.IsClosed || eventId == uint.MaxValue)
+        if (!allowed && previewAllowed) CancelPreview();
+        previewAllowed = allowed;
+        if (allowed) QueuePreview();
+    }
+
+    private void QueuePreview()
+    {
+        if (previewQueued || !previewAllowed || entriesDirty || outstanding != null || !View.IsVisible ||
+            Stopwatch.GetElapsedTime(lastEventChange).TotalMilliseconds < 250) return;
+        previewQueued = true;
+        _ = View.Dispatcher.InvokeAsync(() =>
+        {
+            previewQueued = false;
+            LoadVisiblePreview();
+        }, DispatcherPriority.Background);
+    }
+
+    private async void LoadVisiblePreview()
+    {
+        if (!previewAllowed || entriesDirty || outstanding != null || !View.IsVisible ||
+            !document.IsAnalysisRunning || document.IsClosed || eventId == uint.MaxValue)
             return;
-        var viewport = FindScrollViewer(cards);
+        var viewport = scroll ??= FindScrollViewer(cards);
         if (viewport == null)
             return;
         var visible = new Rect(0, 0, viewport.ActualWidth, viewport.ActualHeight);
-        Card? candidate = null;
-        foreach (ListBoxItem item in cards.Items)
+        CardVisual? candidate = null;
+        foreach (var item in realized)
         {
-            if (item.Tag is not Card card || !IsImage(card.Item) || cache.ContainsKey(card.Key) || !item.IsVisible || item.ActualHeight <= 0 ||
+            if (item.Entry is not { } entry || !IsCurrent(entry) || !IsImage(entry.Item) ||
+                cache.ContainsKey(entry.Key) || !item.IsVisible || item.ActualHeight <= 0 ||
                 !viewport.IsAncestorOf(item))
                 continue;
             var bounds = item.TransformToAncestor(viewport).TransformBounds(new Rect(item.RenderSize));
             if (visible.IntersectsWith(bounds))
             {
-                candidate = card;
+                candidate = item;
                 break;
             }
         }
-        if (candidate == null)
+        if (candidate?.Entry is not { } pending)
             return;
         int requestVersion = version;
         ImageSource? preview = null;
         try
         {
-            var request = TextureReplay.Create(candidate.Item, candidate.Key.Event);
+            var request = TextureReplay.Create(pending.Item, pending.Key.Event);
             outstanding = request;
             document.RequestProcessor.Enqueue(request);
             await request.Task;
-            if (requestVersion != version || document.IsClosed || !document.IsAnalysisRunning || !View.IsVisible)
+            if (requestVersion != version || !IsCurrent(pending) || !document.IsAnalysisRunning || !View.IsVisible)
                 return;
             if (request.Result.Succeeded)
                 preview = TextureReplay.GetImage(request);
@@ -240,14 +372,22 @@ internal sealed class TextureBrowser
         {
             System.Diagnostics.Trace.TraceWarning("PIX texture preview: {0}", error.Message);
         }
-        finally { outstanding = null; }
-        if (requestVersion != version || document.IsClosed)
+        finally { outstanding = null; QueuePreview(); }
+        if (requestVersion != version || !IsCurrent(pending))
             return;
-        cache[candidate.Key] = preview;
-        cacheOrder.Enqueue(candidate.Key);
+        cache[pending.Key] = preview;
+        cacheOrder.Enqueue(pending.Key);
         if (cacheOrder.Count > 128)
             cache.Remove(cacheOrder.Dequeue());
-        Paint(candidate, preview);
+        foreach (var item in realized)
+            if (item.Entry?.Key == pending.Key && item.Card is { } card) Paint(card, preview);
+    }
+
+    private bool IsCurrent(Entry entry)
+    {
+        if (document.IsClosed || entry.Key.Event != eventId) return false;
+        var modification = document.ModManager.ActiveMod;
+        return entry.Key.Modification == (modification?.ApplicationNumber ?? 0) && entry.Key.ModificationId == modification?.Id;
     }
 
     private static void Paint(Card card, ImageSource? preview)

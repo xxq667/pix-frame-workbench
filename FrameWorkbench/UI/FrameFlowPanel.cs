@@ -14,7 +14,6 @@ namespace FrameWorkbench;
 internal sealed partial class FrameFlowPanel
 {
     private const double ActualWidth = 860;
-    private const int VirtualizedStageCount = 96;
     private readonly EventNavigation navigation;
     private readonly TextBox search = new() { MinWidth = 142, Margin = new(4, 3, 2, 3), ToolTip = "搜索阶段或 Global ID（Ctrl+F）" };
     private readonly TextBlock title = Text("", 16, bold: true);
@@ -28,10 +27,14 @@ internal sealed partial class FrameFlowPanel
     private readonly TextBlock matches = Text("");
     private readonly ListBox directory = new() { BorderThickness = new(0), HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly ListBox cards = new() { BorderThickness = new(0), HorizontalContentAlignment = HorizontalAlignment.Stretch };
+    private readonly ScrollViewer canvas;
+    private ScrollViewer? cardScroll;
+    private ScrollContentPresenter? cardViewport;
     private readonly HashSet<StageVisual> realized = [];
     private readonly HashSet<FrameFlowStage> expanded = [];
     private readonly HashSet<FrameFlowStage> moreExpanded = [];
     private readonly HashSet<FrameFlowStage> moreCollapsedInFull = [];
+    private readonly HashSet<FrameFlowStage> proofsExpanded = [];
     private readonly Dictionary<FrameFlowTexture, FrameFlowPreview> previewCache = [];
     private readonly Queue<FrameFlowTexture> previewOrder = new();
     private readonly SemaphoreSlim previewGate = new(1);
@@ -41,6 +44,9 @@ internal sealed partial class FrameFlowPanel
     private readonly ComboBox readingView = new() { MinWidth = 100, Margin = new(4, 3, 2, 3) };
     private CancellationTokenSource contextLifetime = new();
     private CancellationTokenSource? visibleRequest;
+    private FrameFlowTexture? requestedTexture;
+    private int interactivePreviewRequests;
+    private ILookup<FrameFlowTexture, Media> visibleMedia = Array.Empty<Media>().ToLookup(m => m.Texture);
     private CancellationTokenSource? exportRequest;
     private FrameFlowDocument? diagram;
     private Row[] rows = [];
@@ -48,7 +54,7 @@ internal sealed partial class FrameFlowPanel
     private int matchIndex = -1;
     private bool syncing, closed, fit = true;
     private double zoom = 1;
-    private bool previewQueued;
+    private bool viewportQueued;
     private Row? scrollingTo;
     private bool auxiliaryExpanded;
     private FrameFlowView mode;
@@ -61,11 +67,15 @@ internal sealed partial class FrameFlowPanel
             $"{Number:D2}   {Stage.Title}";
     }
 
-    private sealed record Media(FrameFlowTexture Texture, FrameworkElement Element, Image Image, TextBlock Status);
+    private sealed record Media(FrameFlowTexture Texture, FrameworkElement Element, Image Image, TextBlock Status)
+    {
+        public FrameFlowPreview? Painted { get; set; }
+    }
 
     private sealed class StageVisual : ContentControl
     {
         private Row? row;
+        public Row? BoundRow => row;
         public readonly List<Media> Media = [];
 
         public StageVisual()
@@ -76,6 +86,14 @@ internal sealed partial class FrameFlowPanel
             DataContextChanged += (_, _) => { if (IsLoaded) Bind(); };
         }
 
+        protected override Size MeasureOverride(Size constraint)
+        {
+            // The virtualizing panel needs the card's height on its first
+            // measure. Waiting for Loaded makes every new card zero-height.
+            Bind();
+            return base.MeasureOverride(constraint);
+        }
+
         private void Bind()
         {
             if (ReferenceEquals(row, DataContext) && row != null) return;
@@ -84,12 +102,16 @@ internal sealed partial class FrameFlowPanel
             row = next;
             Content = next.Owner.BuildStage(next, Media, this);
             next.Owner.realized.Add(this);
-            next.Owner.QueueVisiblePreviews();
+            next.Owner.QueueViewportUpdate();
         }
 
         private void Unbind()
         {
-            row?.Owner.realized.Remove(this);
+            if (row is { } previous)
+            {
+                previous.Owner.realized.Remove(this);
+                previous.Owner.QueueViewportUpdate();
+            }
             row = null;
             Media.Clear();
             Content = null;
@@ -102,10 +124,14 @@ internal sealed partial class FrameFlowPanel
         ApplyFlowTheme(View);
         ConfigureList(cards);
         ConfigureList(directory);
-        var canvas = new ScrollViewer { Content = cards, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+        canvas = new ScrollViewer { Content = cards, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
         Point? dragStart = null;
+        Vector? dragDelta = null;
+        Point? zoomAnchor = null;
         double dragX = 0, dragY = 0;
+        double appliedScale = 1;
+        bool gestureQueued = false;
         editions = Button("切换审阅版本", "在当前草图和上次完整分析之间切换", navigation.SwitchFlowEdition);
         save = Button("保存图片", "导出当前阅读视图，可分页保存 PNG", Export);
         cancelExport = Button("取消导出", "停止读取和导出纹理预览", () => exportRequest?.Cancel());
@@ -192,7 +218,9 @@ internal sealed partial class FrameFlowPanel
         };
         directory.PreviewMouseLeftButtonUp += (_, e) =>
         {
-            if (e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement(directory, source) is ListBoxItem { Content: Row row })
+            if (e.OriginalSource is DependencyObject source &&
+                ItemsControl.ContainerFromElement(directory, source) is ListBoxItem { Content: Row row } &&
+                ReferenceEquals(directory.SelectedItem, row) && !ReferenceEquals(scrollingTo, row))
                 FocusStage(row);
         };
 
@@ -210,23 +238,28 @@ internal sealed partial class FrameFlowPanel
         VirtualizingPanel.SetIsVirtualizing(cards, true);
         VirtualizingPanel.SetVirtualizationMode(cards, VirtualizationMode.Recycling);
         VirtualizingPanel.SetScrollUnit(cards, ScrollUnit.Pixel);
+        VirtualizingPanel.SetCacheLengthUnit(cards, VirtualizationCacheLengthUnit.Page);
+        VirtualizingPanel.SetCacheLength(cards, new VirtualizationCacheLength(0.25));
         Grid.SetColumn(canvas, 1);
         body.Children.Add(canvas);
         View.Children.Add(body);
-        canvas.SizeChanged += (_, _) => ResizeCanvas();
+        canvas.SizeChanged += (_, _) => { ResizeCanvas(); QueueViewportUpdate(); };
+        cards.Loaded += (_, _) => QueueViewportUpdate();
+        cards.Unloaded += (_, _) => { cardScroll = null; cardViewport = null; };
         canvas.PreviewMouseWheel += (_, e) =>
         {
             if (!Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) return;
-            if (fit) zoom = cards.Width / ActualWidth;
+            if (fit) zoom = Math.Clamp(cards.ActualWidth / ActualWidth, .45, 2.5);
             fit = false;
             zoom = Math.Clamp(zoom * Math.Pow(1.15, e.Delta / 120d), .45, 2.5);
-            ResizeCanvas();
+            zoomAnchor = e.GetPosition(canvas);
+            QueueGesture();
             e.Handled = true;
         };
         canvas.PreviewMouseLeftButtonDown += (_, e) =>
         {
             if (e.OriginalSource is not DependencyObject source || IsCardControl(source)) return;
-            var scroll = FindVisual<ScrollViewer>(cards);
+            var scroll = GetCardScroll();
             if (scroll == null || !canvas.CaptureMouse()) return;
             dragStart = e.GetPosition(canvas);
             dragX = canvas.HorizontalOffset;
@@ -235,10 +268,9 @@ internal sealed partial class FrameFlowPanel
         };
         canvas.PreviewMouseMove += (_, e) =>
         {
-            if (dragStart is not { } start || FindVisual<ScrollViewer>(cards) is not { } scroll) return;
-            var delta = e.GetPosition(canvas) - start;
-            canvas.ScrollToHorizontalOffset(dragX - delta.X);
-            scroll.ScrollToVerticalOffset(dragY - delta.Y / (fit ? 1 : zoom));
+            if (dragStart is not { } start) return;
+            dragDelta = e.GetPosition(canvas) - start;
+            QueueGesture();
         };
         canvas.PreviewMouseLeftButtonUp += (_, _) =>
         {
@@ -246,23 +278,79 @@ internal sealed partial class FrameFlowPanel
         };
         canvas.LostMouseCapture += (_, _) => dragStart = null;
         body.SizeChanged += (_, e) => tocColumn.Width = new GridLength(e.NewSize.Width < 460 ? 0 : e.NewSize.Width < 720 ? 156 : 202);
-        cards.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, _) =>
-        {
-            SyncDirectory();
-            QueueVisiblePreviews();
-        }));
+        canvas.AddHandler(ScrollViewer.ScrollChangedEvent,
+            new ScrollChangedEventHandler((_, e) =>
+            {
+                if (ReferenceEquals(e.OriginalSource, canvas) && e.ViewportHeightChange != 0)
+                    ResizeCanvas();
+                QueueViewportUpdate();
+            }));
         View.IsVisibleChanged += (_, _) =>
         {
-            if (!View.IsVisible) visibleRequest?.Cancel();
-            else QueueVisiblePreviews();
+            if (!View.IsVisible)
+            {
+                visibleRequest?.Cancel();
+                zoomAnchor = null;
+                dragDelta = null;
+                if (gestureQueued) CompositionTarget.Rendering -= ApplyGesture;
+                gestureQueued = false;
+            }
+            else
+            {
+                ResizeCanvas();
+                QueueViewportUpdate();
+            }
         };
         SetDocument(null);
 
         void ResizeCanvas()
         {
-            cards.Width = fit ? Math.Max(1, canvas.ActualWidth - canvas.BorderThickness.Left - canvas.BorderThickness.Right) : ActualWidth;
-            cards.LayoutTransform = fit || zoom == 1 ? Transform.Identity : new ScaleTransform(zoom, zoom);
+            var width = fit ? Math.Max(1, canvas.ActualWidth - canvas.BorderThickness.Left - canvas.BorderThickness.Right) : ActualWidth;
+            if (cards.Width != width) cards.Width = width;
+            double scale = fit ? 1 : zoom;
+            // Keep the inner item panel bounded even while the outer horizontal
+            // scroller is measuring a new layout or a different zoom level.
+            double viewportHeight = canvas.ViewportHeight > 0 ? canvas.ViewportHeight : canvas.ActualHeight;
+            double height = Math.Max(1, viewportHeight / scale);
+            if (Math.Abs(cards.Height - height) > 0.25 || double.IsNaN(cards.Height)) cards.Height = height;
+            if (appliedScale != scale)
+            {
+                cards.LayoutTransform = scale == 1 ? Transform.Identity : new ScaleTransform(scale, scale);
+                appliedScale = scale;
+            }
             if (fit) canvas.ScrollToHorizontalOffset(0);
+        }
+
+        void QueueGesture()
+        {
+            if (gestureQueued) return;
+            gestureQueued = true;
+            CompositionTarget.Rendering += ApplyGesture;
+        }
+
+        void ApplyGesture(object? sender, EventArgs args)
+        {
+            CompositionTarget.Rendering -= ApplyGesture;
+            gestureQueued = false;
+            if (closed || !View.IsVisible) return;
+            var scroll = GetCardScroll();
+            if (zoomAnchor is { } anchor)
+            {
+                zoomAnchor = null;
+                double oldScale = appliedScale;
+                double horizontal = (canvas.HorizontalOffset + anchor.X) *
+                    (zoom * ActualWidth / Math.Max(1, cards.ActualWidth * oldScale)) - anchor.X;
+                double vertical = (scroll?.VerticalOffset ?? 0) + anchor.Y / oldScale - anchor.Y / zoom;
+                ResizeCanvas();
+                canvas.ScrollToHorizontalOffset(horizontal);
+                scroll?.ScrollToVerticalOffset(vertical);
+            }
+            if (dragDelta is { } delta)
+            {
+                dragDelta = null;
+                canvas.ScrollToHorizontalOffset(dragX - delta.X);
+                scroll?.ScrollToVerticalOffset(dragY - delta.Y / appliedScale);
+            }
         }
 
         bool IsCardControl(DependencyObject source)
@@ -278,11 +366,13 @@ internal sealed partial class FrameFlowPanel
     {
         CancelOperations();
         diagram = next;
+        visibleMedia = Array.Empty<Media>().ToLookup(m => m.Texture);
         previewCache.Clear();
         previewOrder.Clear();
         expanded.Clear();
         moreExpanded.Clear();
         moreCollapsedInFull.Clear();
+        proofsExpanded.Clear();
         operationStatus.Text = "";
         title.Text = next?.Title ?? next?.Name ?? "帧渲染流程图";
         save.IsEnabled = next != null && exportRequest == null;
@@ -341,15 +431,11 @@ internal sealed partial class FrameFlowPanel
         syncing = true;
         try
         {
-            // With a short document, measure each card at its full height so stage
-            // targets use real offsets even when their content is below the viewport.
-            int contents = rows.Length + rows.Sum(r => (r.Stage?.Textures.Length ?? 0) + (r.Stage?.Steps?.Length ?? 0));
-            VirtualizingPanel.SetIsVirtualizing(cards, contents > VirtualizedStageCount);
             cards.ItemsSource = directory.ItemsSource = rows;
             directory.SelectedIndex = rows.Length == 0 ? -1 : 0;
         }
         finally { syncing = false; }
-        QueueVisiblePreviews();
+        QueueViewportUpdate();
     }
 
     internal void SetFlowStatus(string message)
@@ -358,13 +444,21 @@ internal sealed partial class FrameFlowPanel
         analysisStatus.Visibility = message.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
+    internal void SetRestoring(bool restoring)
+    {
+        if (diagram == null)
+            summary.Text = restoring ? "正在载入并核对已保存的流程图…" : "在 AI 对话中发送「绘制整帧渲染流程图」。";
+    }
+
     internal void ReplayChanged()
     {
         visibleRequest?.Cancel();
         foreach (var pair in previewCache.Where(pair => pair.Value.Image == null).ToArray()) previewCache.Remove(pair.Key);
+        foreach (var media in realized.SelectMany(v => v.Media))
+            if (media.Painted?.Image == null) media.Painted = null;
         previewOrder.Clear();
         foreach (var key in previewCache.Keys) previewOrder.Enqueue(key);
-        QueueVisiblePreviews();
+        QueueViewportUpdate();
     }
 
     internal void Close()
@@ -376,6 +470,7 @@ internal sealed partial class FrameFlowPanel
 
     internal void CancelOperations()
     {
+        visibleRequest?.Cancel();
         contextLifetime.Cancel();
         contextLifetime.Dispose();
         contextLifetime = new();
@@ -436,17 +531,17 @@ internal sealed partial class FrameFlowPanel
             _ = View.Dispatcher.InvokeAsync(() =>
             {
                 if (!ReferenceEquals(scrollingTo, row) || !ReferenceEquals(diagram, row.Document)) return;
-                cards.UpdateLayout();
                 if (cards.ItemContainerGenerator.ContainerFromItem(row) is FrameworkElement item &&
-                    FindVisual<ScrollViewer>(cards) is { } scroll)
+                    GetCardScroll() is { } scroll && GetCardViewport() is { } viewport &&
+                    viewport.IsAncestorOf(item))
                 {
-                    var offset = item.TransformToAncestor(scroll).Transform(new Point()).Y;
+                    var offset = item.TransformToAncestor(viewport).Transform(new Point()).Y;
                     scroll.ScrollToVerticalOffset(scroll.VerticalOffset + offset);
                 }
                 _ = View.Dispatcher.InvokeAsync(() =>
                 {
                     if (ReferenceEquals(scrollingTo, row)) scrollingTo = null;
-                    QueueVisiblePreviews();
+                    QueueViewportUpdate();
                 }, DispatcherPriority.ContextIdle);
             }, DispatcherPriority.Loaded);
         }
@@ -464,14 +559,14 @@ internal sealed partial class FrameFlowPanel
         return null;
     }
 
-    private void SyncDirectory()
+    private ScrollViewer? GetCardScroll() => cardScroll ??= FindVisual<ScrollViewer>(cards);
+
+    private ScrollContentPresenter? GetCardViewport() =>
+        cardViewport ??= GetCardScroll() is { } scroll ? FindVisual<ScrollContentPresenter>(scroll) : null;
+
+    private void SyncDirectory(Row? active)
     {
-        if (syncing || scrollingTo != null || cards.ActualHeight <= 0) return;
-        var active = realized.Where(v => v.IsVisible && v.DataContext is Row && cards.IsAncestorOf(v))
-            .Select(v => (Row: (Row)v.DataContext, Bounds: v.TransformToAncestor(cards).TransformBounds(new Rect(v.RenderSize))))
-            .Where(v => v.Bounds.Bottom > 12 && v.Bounds.Top < cards.ActualHeight).OrderBy(v => v.Bounds.Top)
-            .Select(v => v.Row).FirstOrDefault();
-        if (active == null || ReferenceEquals(active, directory.SelectedItem)) return;
+        if (syncing || scrollingTo != null || active == null || ReferenceEquals(active, directory.SelectedItem)) return;
         syncing = true;
         try { directory.SelectedItem = active; directory.ScrollIntoView(active); }
         finally { syncing = false; }
@@ -530,13 +625,14 @@ internal sealed partial class FrameFlowPanel
                 if (full) moreCollapsedInFull.Remove(stage);
                 else moreExpanded.Add(stage);
                 Populate();
-                QueueVisiblePreviews();
+                QueueViewportUpdate();
             };
             details.Collapsed += (_, e) =>
             {
                 if (!ReferenceEquals(e.OriginalSource, details)) return;
                 if (full) moreCollapsedInFull.Add(stage);
                 else moreExpanded.Remove(stage);
+                QueueViewportUpdate();
             };
             if (details.IsExpanded) Populate();
             content.Children.Add(details);
@@ -550,11 +646,28 @@ internal sealed partial class FrameFlowPanel
             if (display.EvidenceActions(stage) is { Length: > 0 } proofs)
             {
                 var evidence = new StackPanel();
-                foreach (var proof in proofs)
-                    evidence.Children.Add(Button(EvidenceActionLabel(proof), "定位原生事件行",
-                        () => navigation.GoToFlowAction(row.Document, proof), isLink: true));
                 string label = proofs.Length == stage.ActionCount ? $"原生调用（{proofs.Length}）" : $"原生调用（{proofs.Length}/{stage.ActionCount}）";
-                technical.Children.Add(Expansion(label, evidence, false));
+                var list = Expansion(label, evidence, proofsExpanded.Contains(stage));
+                list.Expanded += (_, e) =>
+                {
+                    if (!ReferenceEquals(e.OriginalSource, list)) return;
+                    proofsExpanded.Add(stage);
+                    PopulateProofs();
+                };
+                list.Collapsed += (_, e) =>
+                {
+                    if (ReferenceEquals(e.OriginalSource, list)) proofsExpanded.Remove(stage);
+                };
+                if (list.IsExpanded) PopulateProofs();
+                technical.Children.Add(list);
+
+                void PopulateProofs()
+                {
+                    if (evidence.Children.Count != 0) return;
+                    foreach (var proof in proofs)
+                        evidence.Children.Add(Button(EvidenceActionLabel(proof), "定位原生事件行",
+                            () => navigation.GoToFlowAction(row.Document, proof), isLink: true));
+                }
             }
         }
         if (full || expanded.Contains(stage)) PopulateTechnical();
@@ -587,6 +700,8 @@ internal sealed partial class FrameFlowPanel
                     if (!ReferenceEquals(visual.DataContext, row)) return;
                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(contextLifetime.Token);
                     timeout.CancelAfter(TimeSpan.FromSeconds(30));
+                    interactivePreviewRequests++;
+                    visibleRequest?.Cancel();
                     try
                     {
                         operationStatus.Text = "正在打开纹理…";
@@ -597,6 +712,11 @@ internal sealed partial class FrameFlowPanel
                     { if (ReferenceEquals(row.Document, diagram)) operationStatus.Text = "打开纹理超时或已取消"; }
                     catch (Exception ex)
                     { if (ReferenceEquals(row.Document, diagram)) operationStatus.Text = ex.Message; }
+                    finally
+                    {
+                        interactivePreviewRequests--;
+                        QueueViewportUpdate();
+                    }
                 },
                 (target, channels) => OpenChannels(row.Document, texture, target, channels),
                 target => OpenVolume(row.Document, texture, target));
@@ -799,64 +919,110 @@ internal sealed partial class FrameFlowPanel
         }
     }
 
-    private void QueueVisiblePreviews()
+    internal void QueueViewportUpdate()
     {
-        if (closed || previewQueued || !View.IsVisible) return;
-        previewQueued = true;
+        if (closed || viewportQueued || !View.IsVisible) return;
+        viewportQueued = true;
         _ = View.Dispatcher.InvokeAsync(() =>
         {
-            previewQueued = false;
-            LoadVisible();
+            viewportQueued = false;
+            UpdateViewport();
         }, DispatcherPriority.Background);
     }
 
-    internal async void LoadVisible()
+    private void UpdateViewport()
     {
-        if (closed || !View.IsVisible || exportRequest != null || visibleRequest != null || diagram is not { } current ||
-            !navigation.IsCurrentFlow(current)) return;
-        var viewport = new Rect(new Size(Math.Min(cards.ActualWidth, View.ActualWidth), cards.ActualHeight));
-        var shown = realized.SelectMany(v => v.Media).Where(m => m.Element.IsVisible && cards.IsAncestorOf(m.Element) &&
-            viewport.IntersectsWith(m.Element.TransformToAncestor(cards).TransformBounds(new Rect(m.Element.RenderSize))))
-            .OrderBy(m => m.Element.TransformToAncestor(cards).Transform(new Point()).Y).ToArray();
-        foreach (var media in shown)
-            if (previewCache.TryGetValue(media.Texture, out var cache)) Paint(media, cache);
-        var pending = shown.FirstOrDefault(m => !previewCache.ContainsKey(m.Texture));
+        if (closed || !View.IsVisible || GetCardViewport() is not { } viewport || !canvas.IsAncestorOf(viewport)) return;
+        var bounds = new Rect(viewport.RenderSize);
+        var visibleCanvas = new Rect(0, 0, canvas.ViewportWidth, canvas.ViewportHeight);
+        bounds.Intersect(canvas.TransformToDescendant(viewport).TransformBounds(visibleCanvas));
+        var stages = realized
+            .Where(v => v.BoundRow != null && v.IsVisible && viewport.IsAncestorOf(v))
+            .Select(v => (Stage: v, Bounds: BoundsOf(v)))
+            .Where(v => v.Bounds.IntersectsWith(bounds))
+            .OrderBy(v => v.Bounds.Top).ToArray();
+        SyncDirectory(stages.FirstOrDefault(v => v.Bounds.Bottom > bounds.Top + 12).Stage?.BoundRow);
+        visibleMedia = stages.SelectMany(v => v.Stage.Media)
+            .Where(m => m.Element.IsVisible && viewport.IsAncestorOf(m.Element) && BoundsOf(m.Element).IntersectsWith(bounds))
+            .ToLookup(m => m.Texture);
+        if (requestedTexture is { } requested && !visibleMedia.Contains(requested)) visibleRequest?.Cancel();
+        foreach (var group in visibleMedia)
+        {
+            var preview = previewCache.GetValueOrDefault(group.Key) ?? group.FirstOrDefault(m => m.Painted != null)?.Painted;
+            if (preview != null)
+                foreach (var media in group) Paint(media, preview);
+        }
+        LoadNextPreview();
+
+        Rect BoundsOf(FrameworkElement element) =>
+            element.TransformToAncestor(viewport).TransformBounds(new Rect(element.RenderSize));
+    }
+
+    private async void LoadNextPreview()
+    {
+        if (closed || !View.IsVisible || !navigation.FlowDocumentActive || viewportQueued ||
+            exportRequest != null || interactivePreviewRequests != 0 || visibleRequest != null ||
+            diagram is not { } current || !navigation.IsCurrentFlow(current)) return;
+        var pending = visibleMedia.FirstOrDefault(group => group.Any(m => m.Painted == null));
         if (pending == null) return;
+        var texture = pending.Key;
         using var request = CancellationTokenSource.CreateLinkedTokenSource(contextLifetime.Token);
         visibleRequest = request;
-        pending.Status.Text = "正在读取预览…";
+        requestedTexture = texture;
+        foreach (var media in pending) media.Status.Text = "正在读取预览…";
         try
         {
-            var answer = await GetPreview(current, pending.Texture, request.Token);
-            if (!request.IsCancellationRequested && ReferenceEquals(current, diagram))
+            var answer = await GetPreview(current, texture, request.Token, background: true);
+            if (!request.IsCancellationRequested && navigation.IsCurrentFlow(current))
             {
-                Remember(pending.Texture, answer);
-                Paint(pending, answer);
+                Remember(texture, answer);
+                foreach (var media in visibleMedia[texture]) Paint(media, answer);
             }
         }
         catch (OperationCanceledException)
-        { if (ReferenceEquals(diagram, current)) pending.Status.Text = "等待预览"; }
+        {
+            foreach (var media in pending)
+                if (media.Painted == null) media.Status.Text = "等待预览";
+        }
         finally
         {
+            requestedTexture = null;
             visibleRequest = null;
-            QueueVisiblePreviews();
+            _ = View.Dispatcher.InvokeAsync(LoadNextPreview, DispatcherPriority.Background);
         }
     }
 
-    private async Task<FrameFlowPreview> GetPreview(FrameFlowDocument current, FrameFlowTexture texture, CancellationToken token)
+    private async Task<FrameFlowPreview> GetPreview(FrameFlowDocument current, FrameFlowTexture texture,
+        CancellationToken token, bool background = false)
     {
-        await previewGate.WaitAsync(token);
+        if (!background)
+        {
+            interactivePreviewRequests++;
+            visibleRequest?.Cancel();
+        }
         try
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-            timeout.CancelAfter(TimeSpan.FromSeconds(18));
-            try { return await navigation.ReadFlowPreview(current, texture, timeout.Token); }
-            catch (OperationCanceledException) when (!token.IsCancellationRequested && timeout.IsCancellationRequested)
-            { return new(null, "读取预览超时"); }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            { return new(null, FrameFlowText.Limit(ex.Message, 140)); }
+            await previewGate.WaitAsync(token);
+            try
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                timeout.CancelAfter(TimeSpan.FromSeconds(18));
+                try { return await navigation.ReadFlowPreview(current, texture, timeout.Token); }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested && timeout.IsCancellationRequested)
+                { return new(null, "读取预览超时"); }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                { return new(null, FrameFlowText.Limit(ex.Message, 140)); }
+            }
+            finally { previewGate.Release(); }
         }
-        finally { previewGate.Release(); }
+        finally
+        {
+            if (!background)
+            {
+                interactivePreviewRequests--;
+                QueueViewportUpdate();
+            }
+        }
     }
 
     private void Remember(FrameFlowTexture texture, FrameFlowPreview result)
@@ -868,6 +1034,8 @@ internal sealed partial class FrameFlowPanel
 
     private static void Paint(Media media, FrameFlowPreview preview)
     {
+        if (ReferenceEquals(media.Painted, preview)) return;
+        media.Painted = preview;
         media.Image.Source = preview.Image;
         media.Status.Text = preview.Status ?? "";
         media.Status.Visibility = preview.Image == null ? Visibility.Visible : Visibility.Collapsed;

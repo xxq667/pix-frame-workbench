@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
@@ -52,10 +53,17 @@ internal sealed partial class EventNavigation
     private Resource? target;
     private GpuResourceHistoryRequest? historyRequest;
     private EngineContext[] contexts = [];
+    private readonly Dictionary<int, Row> rowsByIndex = new();
+    private bool navigationQueued;
+    private bool rowsDirty = true;
+    private bool passesDirty = true;
+    private bool scrollToSelection;
+    private (uint First, uint Last)? rulerBounds;
     private string trackStatus = "";
     private bool analysis;
     private int modification = int.MinValue;
     private int? modificationId;
+    private long lastSelectionChange;
     private bool inferring;
     private bool rebuilding;
     private bool switchingQueue;
@@ -89,6 +97,7 @@ internal sealed partial class EventNavigation
         eventPanel.Children.Add(hint);
         eventPanel.Children.Add(events);
         EventView = eventPanel;
+        EventView.IsVisibleChanged += (_, _) => { if (EventView.IsVisible) QueueNavigationRefresh(); };
         AutomationProperties.SetName(queues, "事件队列");
         AutomationProperties.SetName(mode, "事件显示范围");
         AutomationProperties.SetName(search, "搜索事件名称或 Global ID");
@@ -175,6 +184,7 @@ internal sealed partial class EventNavigation
         timeline.Children.Add(surface);
         timeline.Children.Add(ruler.ScrollBar);
         TimelineView = timeline;
+        TimelineView.IsVisibleChanged += (_, _) => { if (TimelineView.IsVisible) QueueNavigationRefresh(); };
         AutomationProperties.SetName(ruler, "Global ID、Pass 和资源使用轨道");
         lockTrack.Click += (_, _) =>
         {
@@ -192,6 +202,28 @@ internal sealed partial class EventNavigation
     {
         if (closed || next == null) return;
         selection = next;
+        if (contexts.Length == 0) RefreshContexts(next);
+        var active = next.EngineContext;
+        if (active == null || GetData(active) is not { } data) return;
+        bool changed = current == null || !current.Matches(data);
+        var index = next.CurrentEventIndex;
+        var point = new Location(active, index, FrameEvents.TryBounds(data, index, out var range) ? range.First : null);
+        if (!changed && location == point) return;
+        if (location != point) lastSelectionChange = Stopwatch.GetTimestamp();
+        location = point;
+        if (reveal is { } prior && (prior.Context.Id != point.Context.Id || prior.Index != point.Index))
+        {
+            reveal = null;
+            rowsDirty = true;
+        }
+        ruler.SetCursor(point.GlobalId, panIntoView: !switchingQueue);
+        if (!changed && !rowsDirty && EventView.IsVisible) SelectVisibleRow(point.Index);
+        scrollToSelection = true;
+        QueueNavigationRefresh();
+    }
+
+    private void RefreshContexts(GpuCaptureSelection next)
+    {
         var visible = document.EngineContexts.Where(context => context.IsGpuContext() && GetData(context) != null).ToArray();
         if (!visible.Any() && next.EngineContext is { } fallback && GetData(fallback) != null)
             visible = [fallback];
@@ -205,33 +237,42 @@ internal sealed partial class EventNavigation
         var ranges = contexts.Select(GetData).OfType<EventData>()
             .Where(data => data.GpuIdMap.GpuIdToEventIndex.Count > 0).ToArray();
         if (ranges.Length > 0)
-            ruler.SetBounds(ranges.Min(data => data.GpuIdMap.FirstGpuId), ranges.Max(data => data.GpuIdMap.MaxGpuId));
-        var active = next.EngineContext;
-        if (active == null || GetData(active) is not { } data) return;
-        bool changed = current == null || !current.Matches(data);
-        if (changed)
         {
-            if (!trees.TryGetValue(active.Id, out var tree) || !tree.Matches(data))
-                trees[active.Id] = tree = new FrameEvents(document, data);
-            current = tree;
-            rebuilding = true;
-            try { queues.SelectedItem = active; }
-            finally { rebuilding = false; }
-            SetPassTrack();
-            location = null;
+            var bounds = (ranges.Min(data => data.GpuIdMap.FirstGpuId), ranges.Max(data => data.GpuIdMap.MaxGpuId));
+            if (rulerBounds != bounds) ruler.SetBounds(bounds.Item1, bounds.Item2);
+            rulerBounds = bounds;
         }
-        var index = next.CurrentEventIndex;
-        var point = new Location(active, index, FrameEvents.TryBounds(data, index, out var range) ? range.First : null);
-        if (location == point) return;
-        location = point;
-        if (reveal is { } prior && (prior.Context.Id != point.Context.Id || prior.Index != point.Index))
+    }
+
+    private void QueueNavigationRefresh()
+    {
+        if (closed || navigationQueued || !EventView.IsVisible && !TimelineView.IsVisible) return;
+        navigationQueued = true;
+        _ = EventView.Dispatcher.InvokeAsync(() =>
         {
-            reveal = null;
-            changed = true;
-        }
-        ruler.SetCursor(point.GlobalId, panIntoView: !switchingQueue);
-        if (RevealAncestors(point.Index) || changed) RefreshRows();
-        ScrollTo(point.Index);
+            navigationQueued = false;
+            if (closed || location is not { } point || GetData(point.Context) is not { } data ||
+                !EventView.IsVisible && !TimelineView.IsVisible) return;
+            if (current == null || !current.Matches(data))
+            {
+                current = TreeFor(point.Context);
+                rowsDirty = passesDirty = true;
+                rebuilding = true;
+                try { queues.SelectedItem = point.Context; }
+                finally { rebuilding = false; }
+            }
+            if (TimelineView.IsVisible && passesDirty)
+            {
+                passesDirty = false;
+                SetPassTrack();
+            }
+            if (!EventView.IsVisible) return;
+            if (scrollToSelection && (rowsDirty || !rowsByIndex.ContainsKey(point.Index)))
+                rowsDirty |= RevealAncestors(point.Index);
+            if (rowsDirty) RefreshRows();
+            if (scrollToSelection && SelectVisibleRow(point.Index) is { } row) events.ScrollIntoView(row);
+            scrollToSelection = false;
+        }, DispatcherPriority.Background);
     }
 
     public void SetResource(PipelineItem? item)
@@ -246,6 +287,7 @@ internal sealed partial class EventNavigation
     public void Tick(GpuCaptureSelection? next, bool engineAvailable)
     {
         if (closed || document.IsClosed) return;
+        if (next != null) RefreshContexts(next);
         SetSelection(next);
         var activeMod = document.ModManager.ActiveMod;
         var currentModification = activeMod?.ApplicationNumber ?? 0;
@@ -259,6 +301,7 @@ internal sealed partial class EventNavigation
                 InvalidateFrameFlow();
                 trees.Clear();
                 current = null;
+                rowsDirty = passesDirty = true;
             }
             analysis = document.IsAnalysisRunning;
             modification = currentModification;
@@ -270,27 +313,25 @@ internal sealed partial class EventNavigation
             if (current == null) SetSelection(next);
             PublishTrack();
         }
-        RestorePublishedFlow();
-        flow?.LoadVisible();
-        if (!analysis || !engineAvailable) return;
+        if (FlowDocumentActive && (engineAvailable || flow?.View.IsVisible == true)) RestorePublishedFlow();
+        if (!analysis || !engineAvailable || Stopwatch.GetElapsedTime(lastSelectionChange).TotalMilliseconds < 250) return;
         if (TimelineView.IsVisible && target is { } resource && historyRequest == null && !history.ContainsKey(resource.Id))
         {
             LoadHistory(resource);
             return;
         }
-        if ((EventView.IsVisible || TimelineView.IsVisible) && !inferring && historyRequest == null && current is { } model)
-        {
-            var candidate = model.Candidates.FirstOrDefault(entry => !model.Confirmed(entry.First));
-            if (candidate.Draw != null) Infer(model, candidate.First);
-        }
+        if ((EventView.IsVisible || TimelineView.IsVisible) && !inferring && historyRequest == null &&
+            current is { } model && model.NextUnconfirmedCandidate() is uint candidate)
+            Infer(model, candidate);
     }
 
     public void ConfirmSelected(ActiveResourceListRequest request)
     {
         if (current == null || !ReferenceEquals(request.Document, document) || !request.Result.Succeeded || request.PipelineResources == null)
             return;
+        if (selection?.EngineContext?.Id != current.Data.EngineContext.Id) return;
         uint id = (uint)request.GpuId;
-        if (current.Confirmed(id) || !current.Candidates.Any(candidate => candidate.First == id)) return;
+        if (current.Confirmed(id) || !current.IsCandidate(id)) return;
         Confirm(current, id, FrameEvents.GetAttachments(request.PipelineResources.Items));
     }
 
@@ -318,9 +359,8 @@ internal sealed partial class EventNavigation
     {
         model.Confirm(id, attachments);
         if (!ReferenceEquals(model, current) || attachments.Label == null) return;
-        RevealAncestors(location?.Index ?? -1);
-        RefreshRows();
-        SetPassTrack();
+        rowsDirty = passesDirty = scrollToSelection = true;
+        QueueNavigationRefresh();
     }
 
     private void LoadHistory(Resource resource)
@@ -428,7 +468,12 @@ internal sealed partial class EventNavigation
 
     private void RefreshRows()
     {
-        if (current == null || rebuilding) return;
+        if (current == null || rebuilding || !EventView.IsVisible)
+        {
+            rowsDirty = true;
+            return;
+        }
+        rowsDirty = false;
         var rows = new List<Row>();
         var matches = search.Text.Trim();
         bool all = mode.SelectedIndex == 1;
@@ -438,9 +483,12 @@ internal sealed partial class EventNavigation
         rebuilding = true;
         try
         {
+            rowsByIndex.Clear();
+            foreach (var row in rows)
+                if (row.Node.Index is int index) rowsByIndex.TryAdd(index, row);
             events.ItemsSource = rows;
             if (location is { } point)
-                events.SelectedItem = rows.FirstOrDefault(row => row.Node.Index == point.Index);
+                events.SelectedItem = rowsByIndex.GetValueOrDefault(point.Index);
         }
         finally { rebuilding = false; }
         hint.Text = rows.Count == 0 ? "没有匹配的事件" : reveal.HasValue ? "已临时显示定位事件" : "";
@@ -492,18 +540,12 @@ internal sealed partial class EventNavigation
     {
         if (current == null || index < 0 || events.SelectedItem is Row selected && selected.Node.Index == index) return false;
         bool changed = false;
-        foreach (var root in current.Roots)
-            if (OpenPath(root, 0)) break;
-        return changed;
-
-        bool OpenPath(FrameEvents.Node node, int depth)
+        foreach (var (node, depth) in current.Ancestors(index))
         {
-            if (node.Index == index) return true;
-            if (!node.Children.Any(child => OpenPath(child, depth + 1))) return false;
             changed |= !IsExpanded(node, depth);
             expanded[(current.Data.EngineContext.Id, node.Key)] = true;
-            return true;
         }
+        return changed;
     }
 
     private DataTemplate BuildNameTemplate()
@@ -578,23 +620,25 @@ internal sealed partial class EventNavigation
     private void GoTo(Location point)
     {
         if (selection == null || closed) return;
-        bool needsReveal = !Equals(current?.Data.EngineContext, point.Context) ||
-            !events.Items.OfType<Row>().Any(row => row.Node.Index == point.Index);
-        if (needsReveal) reveal = point;
+        if (!Equals(current?.Data.EngineContext, point.Context) || !rowsByIndex.ContainsKey(point.Index))
+        {
+            reveal = point;
+            rowsDirty = true;
+        }
         selection.SelectEventAndSwitchContext(point.Context, point.Index);
         SetSelection(selection);
-        if (RevealAncestors(point.Index) || needsReveal) RefreshRows();
-        ScrollTo(point.Index);
+        scrollToSelection = true;
+        QueueNavigationRefresh();
     }
 
-    private void ScrollTo(int index)
+    private Row? SelectVisibleRow(int index)
     {
-        var row = events.Items.OfType<Row>().FirstOrDefault(item => item.Node.Index == index);
-        if (row == null) return;
+        var row = rowsByIndex.GetValueOrDefault(index);
+        if (ReferenceEquals(events.SelectedItem, row)) return row;
         rebuilding = true;
         try { events.SelectedItem = row; }
         finally { rebuilding = false; }
-        events.ScrollIntoView(row);
+        return row;
     }
 
     public void Close()

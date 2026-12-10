@@ -1,5 +1,5 @@
 """Build and render a PIX restoration in the project opened by Unreal Editor."""
-
+import array
 import hashlib
 import json
 import os
@@ -279,6 +279,72 @@ def render(camera, recipe, directory):
     return output
 
 
+def comparison_render(request, directory):
+    level = request["level"]
+    spec = request["recipe"]
+    width, height = request["width"], request["height"]
+    ue.log("PIX comparison loading saved level")
+    require(ue.get_editor_subsystem(ue.LevelEditorSubsystem).load_level(level), f"Could not open saved level {level}")
+    candidates = [actor for actor in actors().get_all_level_actors() if isinstance(actor, ue.CameraActor)]
+    name = spec.get("camera")
+    cameras = [actor for actor in candidates if name is None or name in
+               (actor.get_name(), actor.get_actor_label(), actor.get_path_name())]
+    require(len(cameras) == 1, "Select one saved camera by name or path. Candidates: " +
+            ", ".join(actor.get_path_name() for actor in candidates[:10]))
+    camera = cameras[0]
+    lens = camera.get_component_by_class(ue.CameraComponent)
+    aspect = lens.get_editor_property("aspect_ratio")
+    require(not lens.get_editor_property("constrain_aspect_ratio") or abs(aspect / (width / height) - 1) < 0.005,
+            f"Camera aspect {aspect} does not match reference dimensions {width}x{height}.")
+
+    world = ue.get_editor_subsystem(ue.UnrealEditorSubsystem).get_editor_world()
+    stage = spec["stage"]
+    capture, format_name = {
+        "display-srgb": ("SCS_FINAL_COLOR_LDR", "RTF_RGBA8_SRGB"),
+        "scene-linear": ("SCS_SCENE_COLOR_HDR_NO_ALPHA", "RTF_RGBA32F"),
+        "final-linear": ("SCS_FINAL_COLOR_HDR", "RTF_RGBA32F"),
+    }[stage]
+    display = stage == "display-srgb"
+    compensation = spec.get("exposureBiasTenths", 0) / 10
+    warmup = spec.get("warmupCaptures", 4)
+    target = require(ue.RenderingLibrary.create_render_target2d(world, width, height,
+                     getattr(ue.TextureRenderTargetFormat, format_name)), "Could not allocate comparison render target")
+    view = spawn(ue.SceneCapture2D, "PIX temporary comparison RT", {})
+    try:
+        location, rotation = lens.get_world_location(), lens.get_world_rotation()
+        view.set_actor_location_and_rotation(location, rotation, False, False)
+        component = view.get_component_by_class(ue.SceneCaptureComponent2D)
+        for field, value in {
+            "capture_every_frame": False, "capture_on_movement": False, "always_persist_rendering_state": True,
+            "projection_type": lens.get_editor_property("projection_mode"), "ortho_width": lens.ortho_width,
+            "fov_angle": lens.field_of_view, "texture_target": target,
+            "capture_source": getattr(ue.SceneCaptureSource, capture), "post_process_blend_weight": 1.0,
+        }.items():
+            set_prop(component, field, value)
+        settings = (lens.get_editor_property("post_process_settings")
+                    if lens.get_editor_property("post_process_blend_weight") > 0 else component.post_process_settings)
+        set_prop(component, "post_process_settings", exposure(settings, compensation))
+        for _ in range(warmup + 1):
+            component.capture_scene()
+        file = directory / ("observed.png" if display else "observed.rgba32f")
+        if display:
+            ue.RenderingLibrary.export_render_target(world, target, str(directory), file.name)
+        else:
+            pixels = ue.RenderingLibrary.read_render_target_raw(world, target, normalize=False)
+            require(pixels is not None and len(pixels) == width * height, "Incomplete linear UE readback")
+            rgb = array.array("f", (value for pixel in pixels for value in (pixel.r, pixel.g, pixel.b, pixel.a)))
+            with file.open("xb") as stream:
+                rgb.tofile(stream)
+        require(file.is_file() and file.stat().st_size > 0, "UE did not write a comparison image")
+        return {"level": level, "observation": {"file": file.name, "sha256": file_hash(file), "stage": stage,
+                "width": width, "height": height, "camera": camera.get_path_name(), "captureSource": capture,
+                "format": format_name, "fov": lens.field_of_view, "position": [location.x, location.y, location.z],
+                "rotation": [rotation.pitch, rotation.yaw, rotation.roll], "exposureBias": compensation,
+                "warmupCaptures": warmup, "temporalState": "static-scene-capture"}}
+    finally:
+        actors().destroy_actor(view)
+
+
 def execute(request, directory):
     require(os.path.samefile(request["project"], ue.Paths.convert_relative_path_to_full(ue.Paths.get_project_file_path())),
             "Unreal Editor opened a different project")
@@ -286,6 +352,8 @@ def execute(request, directory):
     require(caps["engine"].split("-")[0] == request["engine"], "The running UE version differs from the selected editor")
     if request["kind"] == "probe":
         return {"capabilities": caps}
+    if request["kind"] == "compare-render":
+        return comparison_render(request, directory)
 
     root, level, recipe = request["assetRoot"], request["level"], request["recipe"]
     levels = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
