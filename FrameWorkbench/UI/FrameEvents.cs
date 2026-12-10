@@ -4,7 +4,7 @@ using Microsoft.PIX.Requests;
 
 namespace FrameWorkbench;
 
-internal sealed class FrameEvents
+internal sealed partial class FrameEvents
 {
     internal enum Kind { Api, Draw, Dispatch, Clear, Present, Marker, ExplicitPass, Candidate }
 

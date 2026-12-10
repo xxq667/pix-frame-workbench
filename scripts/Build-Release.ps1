@@ -21,6 +21,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [IO.Compression.ZipFile]::OpenRead($archive)
 try {
     $expected = @('FrameWorkbench.UI.dll', 'catalog.json', 'licenses/LICENSE', 'licenses/ILSpy-LICENSE.txt', 'licenses/Mono.Cecil-LICENSE.txt')
+    $expected += @('FrameWorkbench.Mcp.exe', 'FrameWorkbench.Mcp.dll', 'FrameWorkbench.Mcp.deps.json', 'FrameWorkbench.Mcp.runtimeconfig.json')
     foreach ($tool in @(@{Dir='localizer'; Name='PixLocalization'}, @{Dir='patcher'; Name='FrameWorkbench.Patcher'})) {
         foreach ($file in "$($tool.Name).dll", "$($tool.Name).deps.json", "$($tool.Name).runtimeconfig.json", 'Mono.Cecil.dll') {
             $expected += "$($tool.Dir)/$file"

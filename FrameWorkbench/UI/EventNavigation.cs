@@ -13,12 +13,12 @@ using Microsoft.PIX.Requests;
 
 namespace FrameWorkbench;
 
-internal sealed class EventNavigation
+internal sealed partial class EventNavigation
 {
     internal readonly record struct Location(EngineContext Context, int Index, uint? GlobalId);
     internal sealed record Pass(string Key, uint First, uint Last, string Label, Location Target, Pass[] Children);
     internal enum UsageKind { Read, Write, ReadWrite, Barrier, Clear }
-    internal readonly record struct Usage(uint Id, UsageKind Kind, Location Target, string Name);
+    internal readonly record struct Usage(uint Id, UsageKind Kind, Location Target, string Name, string Slot = "");
     private readonly record struct Resource(ulong Id, string Name);
     private sealed record ResourceUsage(Usage[] Marks, string? Failure = null);
     private sealed record Row(FrameEvents.Node Node, int Depth, string Id, string Label, string Twist, bool IsTemporary)
@@ -34,7 +34,7 @@ internal sealed class EventNavigation
     private readonly Dictionary<(uint Queue, string Node), bool> expanded = new();
     private readonly Dictionary<ulong, ResourceUsage> history = new();
     private readonly ComboBox queues = new() { MinWidth = 86, Margin = new Thickness(2) };
-    private readonly ComboBox mode = new() { ItemsSource = new[] { "主要动作", "全部 API" }, SelectedIndex = 0, Margin = new Thickness(2) };
+    private readonly ComboBox mode = new() { ItemsSource = new[] { "主要动作", "原始事件（全部 API）" }, SelectedIndex = 0, Margin = new Thickness(2) };
     private readonly TextBox search = new() { Margin = new Thickness(2), MinWidth = 55, ToolTip = "按事件名称或 Global ID 搜索" };
     private readonly TextBox jump = new() { Margin = new Thickness(2), Width = 56, ToolTip = "输入 Global ID 并回车" };
     private readonly ListView events = new() { BorderThickness = new Thickness(0), SelectionMode = SelectionMode.Single };
@@ -55,6 +55,7 @@ internal sealed class EventNavigation
     private string trackStatus = "";
     private bool analysis;
     private int modification = int.MinValue;
+    private int? modificationId;
     private bool inferring;
     private bool rebuilding;
     private bool switchingQueue;
@@ -64,6 +65,7 @@ internal sealed class EventNavigation
     {
         this.document = document;
         ruler = new EventRuler(GoTo);
+        ruler.PassSelected += pass => GoTo(pass.Target);
         var eventPanel = new DockPanel();
         var header = new DockPanel();
         var toolbar = new WrapPanel { Margin = new Thickness(2) };
@@ -104,7 +106,8 @@ internal sealed class EventNavigation
         events.SelectionChanged += (_, _) =>
         {
             if (rebuilding || events.SelectedItem is not Row row || current == null) return;
-            if (FirstLocation(current.Data.EngineContext, row.Node) is { } first) GoTo(first);
+            if (row.Node.Index is int index) GoTo(new(current.Data.EngineContext, index, row.Node.First));
+            else if (FirstLocation(current.Data.EngineContext, row.Node) is { } first) GoTo(first);
         };
         events.PreviewKeyDown += (_, args) =>
         {
@@ -214,7 +217,7 @@ internal sealed class EventNavigation
             rebuilding = true;
             try { queues.SelectedItem = active; }
             finally { rebuilding = false; }
-            ruler.SetPasses(active.Id, BuildPasses(tree, tree.Roots).ToArray());
+            SetPassTrack();
             location = null;
         }
         var index = next.CurrentEventIndex;
@@ -244,23 +247,31 @@ internal sealed class EventNavigation
     {
         if (closed || document.IsClosed) return;
         SetSelection(next);
-        var currentModification = document.ModManager.ActiveMod?.ApplicationNumber ?? 0;
-        if (analysis != document.IsAnalysisRunning || modification != currentModification)
+        var activeMod = document.ModManager.ActiveMod;
+        var currentModification = activeMod?.ApplicationNumber ?? 0;
+        int? currentModificationId = currentModification == 0 ? null : activeMod?.Id;
+        bool modChanged = modification != currentModification || modificationId != currentModificationId;
+        if (analysis != document.IsAnalysisRunning || modChanged)
         {
-            if (modification != int.MinValue && modification != currentModification)
+            if (modification != int.MinValue && modChanged)
             {
                 // Attachments and usage are both scoped to the active capture modification.
+                InvalidateFrameFlow();
                 trees.Clear();
                 current = null;
             }
             analysis = document.IsAnalysisRunning;
             modification = currentModification;
+            modificationId = currentModificationId;
+            flow?.ReplayChanged();
             history.Clear();
             historyRequest?.Cancel();
             historyRequest = null;
             if (current == null) SetSelection(next);
             PublishTrack();
         }
+        RestorePublishedFlow();
+        flow?.LoadVisible();
         if (!analysis || !engineAvailable) return;
         if (TimelineView.IsVisible && target is { } resource && historyRequest == null && !history.ContainsKey(resource.Id))
         {
@@ -309,7 +320,7 @@ internal sealed class EventNavigation
         if (!ReferenceEquals(model, current) || attachments.Label == null) return;
         RevealAncestors(location?.Index ?? -1);
         RefreshRows();
-        ruler.SetPasses(model.Data.EngineContext.Id, BuildPasses(model, model.Roots).ToArray());
+        SetPassTrack();
     }
 
     private void LoadHistory(Resource resource)
@@ -346,7 +357,7 @@ internal sealed class EventNavigation
             : barrier || FrameEvents.Api(name) is ("ResourceBarrier" or "Barrier") ? UsageKind.Barrier
             : record.Read != 0 && record.Written != 0 ? UsageKind.ReadWrite
             : record.Written != 0 ? UsageKind.Write : record.Read != 0 ? UsageKind.Read : null;
-        return kind.HasValue ? new Usage(id, kind.Value, point, name) : null;
+        return kind.HasValue ? new Usage(id, kind.Value, point, name, TextureBrowser.SlotName(record.Slot)) : null;
     }
 
     private static Location? TryEventLocation(EventData data, uint eventIndex)
@@ -392,6 +403,11 @@ internal sealed class EventNavigation
     {
         trackName.Text = target is { } resource ? $"{resource.Name} · {trackStatus}" : trackStatus;
         trackName.ToolTip = trackName.Text;
+    }
+
+    private void SetPassTrack()
+    {
+        if (current != null) ruler.SetPasses(current.Data.EngineContext.Id, BuildPasses(current, current.Roots).ToArray());
     }
 
     private static IEnumerable<Pass> BuildPasses(FrameEvents model, IEnumerable<FrameEvents.Node> nodes)
@@ -584,6 +600,10 @@ internal sealed class EventNavigation
     public void Close()
     {
         closed = true;
+        InvalidateFlowRequests();
+        flowRequests.Dispose();
+        flowLifetime.Cancel();
+        flow?.Close();
         searchDelay.Stop();
         historyRequest?.Cancel();
         historyRequest = null;

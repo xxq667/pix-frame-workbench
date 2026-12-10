@@ -1,0 +1,97 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)] [string] $McpExecutable
+)
+
+$ErrorActionPreference = 'Stop'
+$start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $McpExecutable).ProviderPath)
+$start.UseShellExecute = $false
+$start.CreateNoWindow = $true
+$start.RedirectStandardInput = $true
+$start.RedirectStandardOutput = $true
+$start.ArgumentList.Add('PixFrameWorkbench.Chat.' + [Guid]::NewGuid().ToString('N'))
+$process = [Diagnostics.Process]::Start($start)
+$requestId = 0
+
+function Invoke-Mcp([string] $method, [hashtable] $parameters = @{}) {
+    $script:requestId++
+    $request = @{jsonrpc='2.0'; id=$script:requestId; method=$method; params=$parameters}
+    $process.StandardInput.WriteLine(($request | ConvertTo-Json -Depth 12 -Compress))
+    $process.StandardInput.Flush()
+    $line = $process.StandardOutput.ReadLineAsync().WaitAsync([TimeSpan]::FromSeconds(8)).GetAwaiter().GetResult()
+    if (!$line) { throw "MCP closed during $method." }
+    $reply = ConvertFrom-Json $line
+    if ($reply.id -ne $script:requestId -or $reply.jsonrpc -ne '2.0' -or $reply.error) {
+        throw "Invalid reply to $method ($line)"
+    }
+    return $reply.result
+}
+
+try {
+    $initialize = Invoke-Mcp initialize @{protocolVersion='2025-11-25'}
+    if ($initialize.serverInfo.name -ne 'pix_capture' -or $initialize.protocolVersion -ne '2025-11-25') {
+        throw 'PIX MCP handshake failed.'
+    }
+    $list = (Invoke-Mcp 'tools/list').tools
+    if (@($list.name | Sort-Object -Unique).Count -ne $list.Count) { throw 'Duplicate tool registration.' }
+    foreach ($tool in 'pix_get_context', 'pix_list_events', 'pix_get_frame_outline', 'pix_get_event',
+        'pix_get_resource_history', 'pix_get_shader', 'pix_list_skills', 'pix_load_skill',
+        'pix_get_texture_evidence', 'pix_index_project_assets', 'pix_compile_shader_workspace', 'pix_open_frame_render_flow',
+        'pix_prepare_frame_render_flow', 'pix_get_frame_render_flow', 'pix_inspect_frame_render_stage',
+        'pix_validate_frame_render_flow', 'pix_publish_frame_render_flow', 'pix_render_frame_render_flow_diagram') {
+        if ($tool -cnotin $list.name) { throw "Missing tool $tool." }
+    }
+
+    $flowExport = $list | Where-Object name -ceq 'pix_render_frame_render_flow_diagram'
+    if (($flowExport.inputSchema.properties.view.enum -join ',') -cne 'overview,full') {
+        throw 'Missing frame-flow export views.'
+    }
+    $flowPrepare = $list | Where-Object name -ceq 'pix_prepare_frame_render_flow'
+    $flowRead = $list | Where-Object name -ceq 'pix_get_frame_render_flow'
+    $shader = $list | Where-Object name -ceq 'pix_get_shader'
+    if ($flowPrepare.inputSchema.properties.reanalyze.type -cne 'boolean' -or
+        'review' -cnotin $flowRead.inputSchema.properties.section.enum -or
+        'cards' -cnotin $flowRead.inputSchema.properties.section.enum -or
+        $shader.inputSchema.properties.flowId.type -cne 'string') {
+        throw 'Missing frame reanalysis, semantic review, or shader evidence interfaces.'
+    }
+
+    $invalidCalls = @(
+        @{name='unknown_tool'; arguments=@{}},
+        @{name='pix_get_context'; arguments=@{unexpected=0}},
+        @{name='pix_list_events'; arguments=@{queue=0; count=65}},
+        @{name='pix_get_event'; arguments=@{queue=0}},
+        @{name='pix_open_frame_render_flow'; arguments=@{action='replace'}},
+        @{name='pix_publish_frame_render_flow'; arguments=@{flowId='0'*32; revisionId='1'*32; scope='explanation'}},
+        @{name='pix_get_frame_render_flow'; arguments=@{flowId='0'*32; count=65}},
+        @{name='pix_prepare_frame_render_flow'; arguments=@{reanalyze='true'}},
+        @{name='pix_validate_frame_render_flow'; arguments=@{flowId='0'*32; baseRevision='1'*32; cardReviews=@()}},
+        @{name='pix_validate_frame_render_flow'; arguments=@{flowId='0'*32; baseRevision='1'*32; stageUpdates=@{}; cardReviews=@(@{ordinal=0})}},
+        @{name='pix_get_shader'; arguments=@{stage='CS'; flowId='bad'}},
+        @{name='pix_inspect_frame_render_stage'; arguments=@{flowId='0'*32; queue=1}},
+        @{name='pix_validate_frame_render_flow'; arguments=@{flowId='0'*32; proposal='arbitrary text'}},
+        @{name='pix_render_frame_render_flow_diagram'; arguments=@{kind='png'; view='preview'}},
+        @{name='pix_get_texture_evidence'; arguments=@{queue=1}},
+        @{name='pix_get_pixel'; arguments=@{x=0; y='0'}},
+        @{name='pix_get_buffer_data'; arguments=@{resourceId='18446744073709551616'; slot='VB 0'}},
+        @{name='pix_get_export_status'; arguments=@{jobId='../manifest.json'}}
+    )
+    foreach ($call in $invalidCalls) {
+        $reply = Invoke-Mcp 'tools/call' $call
+        if (!$reply.isError -or $reply.content[0].text -match '连接') {
+            throw "Expected validation before contacting PIX for $($call.name)."
+        }
+    }
+    for ($attempt = 0; $attempt -lt 2; $attempt++) {
+        if (!(Invoke-Mcp 'tools/call' @{name='pix_get_context'; arguments=@{}}).isError) {
+            throw 'A disconnected capture must return a tool error.'
+        }
+    }
+    $null = Invoke-Mcp ping
+    Write-Output "Verified PIX MCP handshake, $($list.Count) tool definitions, input validation and disconnected behavior."
+}
+finally {
+    $process.StandardInput.Close()
+    if (!$process.WaitForExit(5000)) { $process.Kill() }
+    $process.Dispose()
+}

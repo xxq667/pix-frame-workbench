@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Microsoft.PIX;
 using Microsoft.PIX.Engine.TypeDefs;
 
@@ -225,14 +226,14 @@ internal sealed class TextureBrowser
         ImageSource? preview = null;
         try
         {
-            var request = ThumbnailReplay.Create(candidate.Item, candidate.Key.Event);
+            var request = TextureReplay.Create(candidate.Item, candidate.Key.Event);
             outstanding = request;
             document.RequestProcessor.Enqueue(request);
             await request.Task;
             if (requestVersion != version || document.IsClosed || !document.IsAnalysisRunning || !View.IsVisible)
                 return;
             if (request.Result.Succeeded)
-                preview = ThumbnailReplay.GetImage(request);
+                preview = TextureReplay.GetImage(request);
         }
         catch (OperationCanceledException) { return; }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or TargetInvocationException or MissingMemberException or System.Runtime.InteropServices.ExternalException)
@@ -264,7 +265,7 @@ internal sealed class TextureBrowser
         return null;
     }
 
-    private static class ThumbnailReplay
+    internal static class TextureReplay
     {
         private static readonly Type RequestType = typeof(PipelineView).Assembly.GetType("Microsoft.PIX.Requests.TextureRequest", throwOnError: true)!;
         private static readonly PropertyInfo TextureProperty = RequestType.GetProperty("TextureObject")!;
@@ -280,22 +281,109 @@ internal sealed class TextureBrowser
             return (BackgroundRequest)Activator.CreateInstance(RequestType, op, info.EngineDesc, info.EngineSlot, null)!;
         }
 
-        public static ImageSource? GetImage(BackgroundRequest request)
+        internal static TextureObject3? GetTexture(BackgroundRequest request) => TextureProperty.GetValue(request) as TextureObject3;
+
+        public static ImageSource? GetImage(BackgroundRequest request) => GetTexture(request) is { } texture
+            ? Render(texture, 168, 76, enlarge: true) : null;
+
+        internal static ImageSource? Render(TextureObject3 texture, int maxWidth, int maxHeight, bool enlarge = false) =>
+            RenderCore(texture, maxWidth, maxHeight, enlarge, "rgba", "unit", DisplayCurve.sRGB, out _);
+
+        internal static BitmapSource? RenderEvidence(TextureObject3 texture, int maxWidth, int maxHeight,
+            string channel, string range, out string mapping, bool legacySrgb = false)
         {
-            if (TextureProperty.GetValue(request) is not TextureObject3 texture || texture.Descriptor.IsEmpty)
+            if (channel is "rg" or "ba")
+            {
+                var left = RenderEvidence(texture, Math.Max(1, maxWidth / 2), maxHeight, channel[..1], range, out string leftMapping, legacySrgb);
+                var right = RenderEvidence(texture, Math.Max(1, maxWidth / 2), maxHeight, channel[1..], range, out string rightMapping, legacySrgb);
+                mapping = $"{channel[..1].ToUpperInvariant()} · {leftMapping} / {channel[1..].ToUpperInvariant()} · {rightMapping}";
+                if (left == null || right == null) return null;
+                var visual = new DrawingVisual();
+                using (var dc = visual.RenderOpen())
+                {
+                    dc.DrawImage(left, new Rect(0, 0, left.PixelWidth, left.PixelHeight));
+                    dc.DrawImage(right, new Rect(left.PixelWidth, 0, right.PixelWidth, right.PixelHeight));
+                }
+                var pair = new RenderTargetBitmap(left.PixelWidth + right.PixelWidth, Math.Max(left.PixelHeight, right.PixelHeight),
+                    96, 96, PixelFormats.Pbgra32);
+                pair.Render(visual);
+                pair.Freeze();
+                return pair;
+            }
+            var curve = legacySrgb ? DisplayCurve.sRGB : DisplayCurve.Linear;
+            if (RenderCore(texture, maxWidth, maxHeight, false, channel, range, curve, out mapping) is not BitmapSource bitmap) return null;
+            if (channel != "rgba")
+                return GrayChannel(bitmap, channel == "a" ? "r" : channel);
+            var image = new WriteableBitmap(bitmap);
+            image.Freeze();
+            return image;
+        }
+
+        internal static BitmapSource GrayChannel(BitmapSource bitmap, string channel)
+        {
+            int component = channel switch { "b" => 0, "g" => 1, "r" or "depth" => 2, "a" => 3,
+                _ => throw new ArgumentException("未知的纹理显示通道。") };
+            var source = new FormatConvertedBitmap(bitmap, PixelFormats.Bgra32, null, 0);
+            int stride = checked(source.PixelWidth * 4);
+            var pixels = new byte[checked(stride * source.PixelHeight)];
+            source.CopyPixels(pixels, stride, 0);
+            for (int i = 0; i < pixels.Length; i += 4)
+            {
+                pixels[i] = pixels[i + 1] = pixels[i + 2] = pixels[i + component];
+                pixels[i + 3] = byte.MaxValue;
+            }
+            var gray = BitmapSource.Create(source.PixelWidth, source.PixelHeight, 96, 96, PixelFormats.Bgra32, null, pixels, stride);
+            gray.Freeze();
+            return gray;
+        }
+
+        private static ImageSource? RenderCore(TextureObject3 texture, int maxWidth, int maxHeight, bool enlarge,
+            string channel, string range, DisplayCurve curve, out string mapping)
+        {
+            mapping = $"0–1 · {curve}";
+            if (texture.Descriptor.IsEmpty)
                 return null;
             var slice = texture.SelectedSliceDesc;
             if (slice.width <= 0 || slice.height <= 0)
                 return null;
-            var scale = Math.Min(168.0 / slice.width, 76.0 / slice.height);
+            var scale = Math.Min((double)maxWidth / slice.width, (double)maxHeight / slice.height);
+            if (!enlarge) scale = Math.Min(1, scale);
             var width = Math.Max(1, Math.Round(slice.width * scale));
             var height = Math.Max(1, Math.Round(slice.height * scale));
             var histogram = new HistogramParameterList();
-            histogram.Initialize(texture.SelectedSliceFormat, new(0, 0, 0, 0), new(1, 1, 1, 1));
+            System.Windows.Media.Media3D.Point4D black = new(0, 0, 0, 0), white = new(1, 1, 1, 1);
+            if (range == "auto" && texture.SelectedSliceHistogram is { } observed)
+            {
+                var channels = new[] { (observed.HorizontalMin.X, observed.HorizontalMax.X),
+                    (observed.HorizontalMin.Y, observed.HorizontalMax.Y), (observed.HorizontalMin.Z, observed.HorizontalMax.Z) };
+                double low = channels.Where(c => double.IsFinite(c.Item1) && c.Item1 >= -1e12 && c.Item1 < c.Item2)
+                    .Select(c => c.Item1).DefaultIfEmpty(0).Min();
+                double high = channels.Where(c => double.IsFinite(c.Item2) && c.Item2 <= 1e12 && c.Item1 < c.Item2)
+                    .Select(c => c.Item2).DefaultIfEmpty(1).Max();
+                if (low < 0 || high > 1)
+                {
+                    low = Math.Min(0, low);
+                    high = Math.Max(1, high);
+                    black = new(low, low, low, 0);
+                    white = new(high, high, high, 1);
+                    mapping = FormattableString.Invariant($"{low:R}–{high:R} · {curve}");
+                }
+            }
+            histogram.Initialize(texture.SelectedSliceFormat, black, white);
+            if (channel != "rgba")
+            {
+                int component = channel switch { "r" or "depth" => 0, "g" => 1, "b" => 2, "a" => 3,
+                    _ => throw new ArgumentException("未知的纹理显示通道。") };
+                if (histogram[component] is not { Valid: true, SwizzleFromIndex: >= 0 })
+                    throw new ArgumentException($"当前绑定格式没有可显示的 {channel} 通道。");
+                if (component == 3)
+                    for (int i = 0; i < 4; i++)
+                        histogram[i]?.SetCurrentValue(TextureChannelInfo.EnabledProperty, i == 3);
+            }
             var display = new RenderParameters
             {
                 Canvas = new Size(width, height), Render = new Rect(0, 0, width, height), SourceRect = new Rect(),
-                DisplayCurve = DisplayCurve.sRGB, DisplayPurpose = DisplayPurpose.Surface, ApplyHistogram = true
+                DisplayCurve = curve, DisplayPurpose = DisplayPurpose.Surface, ApplyHistogram = true
             };
             return texture.Render(display, histogram, false, false, [0, 0, 0, 1], false, false).D3DImageSource;
         }

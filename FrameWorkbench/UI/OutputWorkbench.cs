@@ -12,7 +12,7 @@ using Microsoft.PIX.Requests;
 
 namespace FrameWorkbench;
 
-internal sealed class OutputWorkbench
+internal sealed partial class OutputWorkbench
 {
     private readonly PipelineView view;
     private readonly GpuCaptureScreenshotView screenshot;
@@ -56,10 +56,12 @@ internal sealed class OutputWorkbench
     private string? failure;
     private PreviewTab? activeTab;
 
-    private sealed class PreviewTab(PipelineItem item, uint? eventId)
+    private sealed class PreviewTab(PipelineItem item, uint? eventId, int modification, string? caption)
     {
         public PipelineItem Item { get; } = item;
         public uint? Event { get; } = eventId;
+        public int Modification { get; } = modification;
+        public string? Caption { get; set; } = caption;
         public GpuResourceView? Viewer { get; set; }
     }
 
@@ -72,6 +74,30 @@ internal sealed class OutputWorkbench
     {
         this.view = view;
         Navigation = new EventNavigation(view.Document);
+        Navigation.OpenFlowRequested += ShowFrameFlowAndConfirm;
+        Navigation.ShareFlowEvidenceRequested += (diagram, stage, texture) =>
+        {
+            ShowChat();
+            ((ChatPanel)ChatPane).AddFlowEvidence(diagram, stage, texture);
+        };
+        Navigation.OpenFlowTextureRequested += (item, evidence) =>
+        {
+            ActivatePane("输出（Output）");
+            uint id = evidence.Fact.Global;
+            if (evidence.Point is { } point)
+                restoreTarget = new(CapturePath, id, id, evidence.Fact.Queue, "", new(evidence.Fact.Resource, evidence.Binding.Slot,
+                    evidence.Name, evidence.Binding.Format), point.Mip, point.Slice, point.Depth, point.Sample,
+                    view.Document.ModManager.ActiveMod?.ApplicationNumber ?? 0, "");
+            ShowPreview(item, id, $"流程图 · {evidence.Name} · Global ID {id}");
+        };
+        Navigation.Flow.View.IsVisibleChanged += (_, _) =>
+        {
+            if (closed) return;
+            if (Navigation.Flow.View.IsVisible) timer?.Start();
+            else if (!view.IsLoaded) timer?.Stop();
+        };
+        Navigation.Flow.View.Loaded += (_, _) => { if (!closed) timer?.Start(); };
+        Navigation.FollowEventRequested += () => SelectTab(null);
         Browser = new TextureBrowser(view.Document, item => Follow(item.ReferencePoint.EngineSlot), OpenPreviewTab, () => Follow(null));
         fixedCanvas.SetResourceReference(Border.BackgroundProperty, SystemColors.WindowBrushKey);
         Panel.SetZIndex(fixedCanvas, 18);
@@ -90,6 +116,14 @@ internal sealed class OutputWorkbench
         buttons.Children.Add(MakeButton("最终画面", "定位捕获截图对应的 Present", ShowFinal));
         start = MakeButton("开始回放", "在 PIX 当前选择的设备上开始回放", StartAnalysis);
         buttons.Children.Add(start);
+        buttons.Children.Add(MakeButton("AI 对话", "打开当前捕获的 AI 对话面板", ShowChat));
+        buttons.Children.Add(MakeButton("帧渲染流程图", "查看整帧阶段、回放纹理和资源交接", ShowFrameFlow));
+        Navigation.StartFlowReplay = () =>
+        {
+            if (IsReplayDeviceOccupied() || !GpuCaptureCommands.StartAnalysisCommand.CanExecute(false, view)) return false;
+            StartAnalysis();
+            return true;
+        };
         pin = MakeButton("固定此刻", "以当前事件和槽位打开一个固定标签", Pin);
         buttons.Children.Add(pin);
         pixelHistory = MakeButton("像素历史", "先在输出纹理上选取一个像素", OpenPixelHistory);
@@ -122,6 +156,8 @@ internal sealed class OutputWorkbench
         view.Loaded += OnLoaded;
         view.Unloaded += OnUnloaded;
         view.Closed += OnClosed;
+        flowDocuments = ChatDocuments;
+        if (flowDocuments != null) flowDocuments.ActiveDocumentChanged += OnFlowDocumentChanged;
         if (view.IsLoaded)
             timer.Start();
         RefreshStatus();
@@ -306,7 +342,7 @@ internal sealed class OutputWorkbench
         tabs.Children.Add(MakeSlot("当前事件", "跟随当前事件或槽位", activeTab == null, () => SelectTab(null)));
         foreach (var tab in previewTabs)
         {
-            var title = $"{(tab.Event is { } frozen ? $"固定 · {frozen}" : "追踪")} · {TextureBrowser.Name(tab.Item)}";
+            var title = tab.Caption ?? $"{(tab.Event is { } frozen ? $"固定 · {frozen}" : "追踪")} · {TextureBrowser.Name(tab.Item)}";
             var button = MakeSlot(title, title, ReferenceEquals(tab, activeTab), () => SelectTab(tab));
             button.Content = new TextBlock { Text = title, MaxWidth = 200, TextTrimming = TextTrimming.CharacterEllipsis };
             AutomationProperties.SetName(button, title);
@@ -328,16 +364,23 @@ internal sealed class OutputWorkbench
     {
         if (item.Resource == null || resourcesEvent != eventId || !available.Contains(item))
             return;
-        uint? sourceEvent = fixedEvent ? eventId : null;
-        var existing = previewTabs.FirstOrDefault(tab => tab.Event == sourceEvent && tab.Item.Resource?.EngineId == item.Resource.EngineId &&
+        ShowPreview(item, fixedEvent ? eventId : null, null);
+    }
+
+    private void ShowPreview(PipelineItem item, uint? sourceEvent, string? caption)
+    {
+        var modification = view.Document.ModManager.ActiveMod?.ApplicationNumber ?? 0;
+        var existing = previewTabs.FirstOrDefault(tab => tab.Event == sourceEvent && tab.Modification == modification && tab.Item.Resource?.EngineId == item.Resource.EngineId &&
             TextureBrowser.Format(tab.Item) == TextureBrowser.Format(item) &&
-            (!fixedEvent || Helpers.AreSameGpuResourceSlot(tab.Item.ReferencePoint.EngineSlot, item.ReferencePoint.EngineSlot)));
+            (!sourceEvent.HasValue || Helpers.AreSameGpuResourceSlot(tab.Item.ReferencePoint.EngineSlot, item.ReferencePoint.EngineSlot)));
         if (existing == null)
         {
-            existing = new PreviewTab(item, sourceEvent);
+            existing = new PreviewTab(item, sourceEvent, modification, caption);
             previewTabs.Add(existing);
         }
-        SelectTab(existing);
+        if (caption != null) existing.Caption = caption;
+        if (ReferenceEquals(activeTab, existing)) RebuildTabs();
+        else SelectTab(existing);
     }
 
     private void SelectTab(PreviewTab? tab)
@@ -357,12 +400,13 @@ internal sealed class OutputWorkbench
                 var source = new ViewSource<GpuBaseDocument, GpuResourceView> { SelectionContextName = view.SelectionContextName };
                 var pinned = new GpuResourceView(view.Document) { ServiceProvider = view.ServiceProvider, ViewSource = source };
                 tab.Viewer = pinned;
+                var modification = view.Selection.ActiveMod;
                 void Load(object sender, RoutedEventArgs args)
                 {
                     pinned.Loaded -= Load;
                     var item = tab.Item;
                     var reference = new GpuResourceView.CurrentResource(GpuResourceManager.GetInstance(view.Document), item.ReferencePoint.EngineSlot, item.Resource);
-                    pinned.SetTransientContext(source, new object[] { reference, view.Document, view.Selection.ActiveMod, frozen, view.ViewState });
+                    pinned.SetTransientContext(source, new object[] { reference, view.Document, modification, frozen, view.ViewState });
                 }
                 pinned.Loaded += Load;
             }
@@ -480,8 +524,14 @@ internal sealed class OutputWorkbench
 
     private void OnTick(object? sender, EventArgs args)
     {
-        if (!view.IsVisible || closed || view.Document.IsClosed)
+        if (closed || view.Document.IsClosed)
             return;
+        if (!view.IsVisible)
+        {
+            if (Navigation.Flow.View.IsVisible)
+                Navigation.Tick(view.Selection, false);
+            return;
+        }
 
         if (atFinal && finalPending && !analysisAttempted && view.Document.AnalysisState == AnalysisState.NotRunning)
         {
@@ -547,6 +597,7 @@ internal sealed class OutputWorkbench
         {
             var desc = current!.ReferencePoint.EngineDesc;
             ready = textureControls.Update(textureView, new(desc.Id, desc.FormatX), CanvasEvent);
+            if (ready) RestoreChatSlice(textureView);
             waitingForOutput = !ready;
         }
         var text = ready ? textureView : null;
@@ -703,13 +754,17 @@ internal sealed class OutputWorkbench
 
     private void OnUnloaded(object sender, RoutedEventArgs args)
     {
-        timer.Stop();
+        if (!Navigation.Flow.View.IsVisible) timer.Stop();
         Browser.CancelPreview();
     }
 
     private async void OnClosed(object? sender, EventArgs args)
     {
         closed = true;
+        flowWindow?.Close();
+        if (flowDocuments != null) flowDocuments.ActiveDocumentChanged -= OnFlowDocumentChanged;
+        chatWindow?.Close();
+        chat?.Close();
         timer.Stop();
         Navigation.Close();
         Browser.CancelPreview();

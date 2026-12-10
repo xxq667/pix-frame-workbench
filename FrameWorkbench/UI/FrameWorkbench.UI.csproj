@@ -7,6 +7,12 @@
     <PixDirectory Condition="'$(PixDirectory)' == ''">$(ProgramW6432)/Microsoft PIX/2611.19</PixDirectory>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Mcp/PixMcpProtocol.cs" Link="PixMcpProtocol.cs" />
+    <EmbeddedResource Include="../Unreal/restore.py" LogicalName="PixUnreal/restore.py" />
+    <EmbeddedResource Include="../Skills/**/*.md">
+      <LogicalName>PixSkills/%(RecursiveDir)%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+    <Reference Include="AvalonDock" HintPath="$(PixDirectory)/AvalonDock.dll" Private="false" />
     <Reference Include="Microsoft.PIX.UI" HintPath="$(PixDirectory)/Microsoft.PIX.UI.dll" Private="false" />
     <Reference Include="Microsoft.PIX.Core" HintPath="$(PixDirectory)/Microsoft.PIX.Core.dll" Private="false" />
     <Reference Include="Microsoft.PIX.TimingCaptures" HintPath="$(PixDirectory)/Microsoft.PIX.TimingCaptures.dll" Private="false" />

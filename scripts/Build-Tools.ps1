@@ -31,6 +31,7 @@ function Build-Project([string] $project, [string] $assembly, [string[]] $proper
 $localizer = Build-Project 'Localization/src/PixLocalization.csproj' 'PixLocalization'
 $patcher = Build-Project 'FrameWorkbench/Patcher/FrameWorkbench.Patcher.csproj' 'FrameWorkbench.Patcher'
 $workbench = Build-Project 'FrameWorkbench/UI/FrameWorkbench.UI.csproj' 'FrameWorkbench.UI' @("-p:PixDirectory=$source")
+$mcp = Build-Project 'FrameWorkbench/Mcp/FrameWorkbench.Mcp.csproj' 'FrameWorkbench.Mcp' @('-p:PlatformTarget=x64')
 
 foreach ($tool in @(@{Dir='localizer'; Assembly=$localizer}, @{Dir='patcher'; Assembly=$patcher})) {
     $target = Join-Path $PayloadDirectory $tool.Dir
@@ -41,6 +42,9 @@ foreach ($tool in @(@{Dir='localizer'; Assembly=$localizer}, @{Dir='patcher'; As
     }
 }
 Copy-Item -LiteralPath $workbench -Destination $PayloadDirectory
+foreach ($file in 'FrameWorkbench.Mcp.exe', 'FrameWorkbench.Mcp.dll', 'FrameWorkbench.Mcp.deps.json', 'FrameWorkbench.Mcp.runtimeconfig.json') {
+    Copy-Item -LiteralPath (Join-Path (Split-Path $mcp -Parent) $file) -Destination $PayloadDirectory
+}
 Copy-Item -LiteralPath (Join-Path $root 'Localization/catalog.json') -Destination $PayloadDirectory
 $licenses = Join-Path $PayloadDirectory 'licenses'
 [IO.Directory]::CreateDirectory($licenses) | Out-Null

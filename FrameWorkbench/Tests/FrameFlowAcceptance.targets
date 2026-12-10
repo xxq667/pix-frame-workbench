@@ -1,0 +1,5 @@
+<Project>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)FrameFlowAcceptanceTests.cs" />
+  </ItemGroup>
+</Project>

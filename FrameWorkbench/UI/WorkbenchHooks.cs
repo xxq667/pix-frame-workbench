@@ -1,6 +1,8 @@
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
 using Microsoft.PIX;
 using Microsoft.PIX.Engine.TypeDefs;
 using Microsoft.PIX.Requests;
@@ -19,13 +21,16 @@ public static class WorkbenchHooks
     {
         public Dictionary<string, Border> Holders { get; } = new();
         public OutputWorkbench? Owner { get; set; }
+        public bool ShowingChat { get; set; }
 
         public void Connect()
         {
             foreach (var (title, holder) in Holders)
                 holder.Child = title switch
                 {
-                    "纹理浏览" => Owner?.Browser.View,
+                    "纹理浏览" => ShowingChat ? holder.Child : Owner?.Browser.View,
+                    "AI 对话" => ShowingChat || Owner?.ChatFloating==true ? null : Owner?.ChatPane,
+                    "帧渲染流程图" => Owner?.FlowFloating == true ? null : Owner?.Navigation.Flow.View,
                     "事件浏览器" => Owner?.Navigation.EventView,
                     "资源时间线" => Owner?.Navigation.TimelineView,
                     _ => null
@@ -33,8 +38,30 @@ public static class WorkbenchHooks
         }
     }
 
+    internal static bool ShowChatInBrowser(GpuBaseDocument document, OutputWorkbench owner)
+    {
+        if (!BrowserHosts.TryGetValue(document, out var host) || host.Owner != owner ||
+            !host.Holders.TryGetValue("纹理浏览", out var holder)) return false;
+        if (host.ShowingChat) return true;
+        var panel = new DockPanel();
+        var back = OutputWorkbench.MakeButton("返回纹理浏览", "继续查看纹理绑定", () =>
+        {
+            panel.Children.Clear();
+            host.ShowingChat = false;
+            holder.Child = null;
+            host.Connect();
+        });
+        DockPanel.SetDock(back, Dock.Top);
+        panel.Children.Add(back);
+        if (owner.ChatPane is FrameworkElement { Parent: Border previous }) previous.Child = null;
+        panel.Children.Add(owner.ChatPane);
+        holder.Child = panel;
+        host.ShowingChat = true;
+        return true;
+    }
+
     public static bool IsWorkbenchPane(StateView view) =>
-        view.ViewSource?.Title is "纹理浏览" or "事件浏览器" or "资源时间线";
+        view.ViewSource?.Title is "纹理浏览" or "AI 对话" or "事件浏览器" or "资源时间线" or "帧渲染流程图";
 
     public static void AttachWorkbenchPane(StateView view)
     {
@@ -57,6 +84,32 @@ public static class WorkbenchHooks
         grid.Children.Add(holder);
         host.Holders[title] = holder;
         host.Connect();
+        if (host.Owner == null)
+        {
+            holder.Loaded += (_, _) => InitializeFlowHost(view, holder, host);
+            holder.IsVisibleChanged += (_, _) => { if (holder.IsVisible) InitializeFlowHost(view, holder, host); };
+            InitializeFlowHost(view, holder, host);
+        }
+    }
+
+    private static void InitializeFlowHost(StateView view, Border holder, BrowserHost host)
+    {
+        _ = view.Dispatcher.InvokeAsync(() =>
+        {
+            if (host.Owner != null || !holder.IsVisible || view.Document.IsClosed) return;
+            for (DependencyObject? parent = view; parent != null; parent = VisualTreeHelper.GetParent(parent))
+                if (parent is Microsoft.PIX.Docking.PixDockingManager dock)
+                {
+                    var flow = dock.ContentElements.FirstOrDefault(p => p.Title == "帧渲染流程图" ||
+                        p.Content is PixViewFrame { ViewSource.Title: "帧渲染流程图" });
+                    var output = dock.ContentElements.FirstOrDefault(p => p.Title == "输出（Output）" ||
+                        p.Content is PixViewFrame { ViewSource.Title: "输出（Output）" });
+                    if (flow == null || output == null || !flow.IsSelected) continue;
+                    output.IsSelected = true;
+                    output.IsActive = true;
+                    return;
+                }
+        }, DispatcherPriority.Loaded);
     }
 
     internal static void DetachBrowser(GpuBaseDocument document, OutputWorkbench workbench)
@@ -64,6 +117,7 @@ public static class WorkbenchHooks
         if (BrowserHosts.TryGetValue(document, out var host) && ReferenceEquals(host.Owner, workbench))
         {
             host.Owner = null;
+            host.ShowingChat = false;
             host.Connect();
         }
     }
@@ -109,6 +163,7 @@ public static class WorkbenchHooks
             Workbenches.Add(view, workbench);
             var host = BrowserHosts.GetOrCreateValue(view.Document);
             foreach (var holder in host.Holders.Values) holder.Child = null;
+            host.ShowingChat = false;
             host.Owner = workbench;
             host.Connect();
         }

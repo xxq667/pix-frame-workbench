@@ -398,13 +398,15 @@ internal sealed class EventRuler : FrameworkElement
         base.OnLostMouseCapture(args);
     }
 
+    public event Action<EventNavigation.Pass>? PassSelected;
+
     private void ActivateAt(Point point)
     {
         if (HitUsage(point) is { } mark) navigate(mark.Target);
         else if (HitPass(point) is { } hit)
         {
             if (hit.Arrow.Contains(point)) Enter(hit.Pass);
-            else navigate(hit.Pass.Target);
+            else PassSelected?.Invoke(hit.Pass);
         }
     }
 

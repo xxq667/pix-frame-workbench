@@ -2,6 +2,8 @@
 
 A D3D12 frame-debugging workspace for graphics programmers and technical artists. It adds a Pass and resource timeline, a compact event browser, and a texture-first layout to Microsoft PIX **2611.19 x64**.
 
+AI Chat uses the ChatGPT subscription signed in to your local Codex installation. It includes PIX Skills and an MCP server for capture events, pipeline bindings, resource history, shader inspection, texture and pixel evidence, and managed exports.
+
 [简体中文](README.md)
 
 ## Install and run

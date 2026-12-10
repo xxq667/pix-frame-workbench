@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<Release Version="0.1.0" PixVersion="2611.19" PixBuild="WinPIX_release_2611.19001"
+<Release Version="0.4.0" PixVersion="2611.19" PixBuild="WinPIX_release_2611.19001"
          Installer="https://download.microsoft.com/download/fa5ed07b-c39a-41d7-a1ea-7a5a7f01ce2b/PIX-2611.19-Installer-x64.exe">
   <File Name="Microsoft.PIX.UI.dll" SHA256="8E91231BCDAC8455017FD872CB7581FF4C6261B0B0F674061FDAD993C6BEDB1B" />
   <File Name="WinPix.dll" SHA256="3C4F5B0D4A79E5B72FF0DBB5371D2D4BC357D4C0F8CFF57A97D7EFA042A06669" />

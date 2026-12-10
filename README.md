@@ -4,6 +4,10 @@
 
 [English quick start](README.en.md) · [工作台操作说明](FrameWorkbench/Usage.zh-CN.md)
 
+在内置 AI 对话中发送「绘制整帧渲染流程图」。工作台核对当前捕获的原生事件、资源和回放图，再在 PIX 标签中发布。打开捕获时默认显示输出画面。
+
+「AI 对话」使用本机 Codex 的 ChatGPT 订阅。工作台内置 PIX Skill 和 MCP，可查询事件、管线、资源历史和 Shader，在 RT 上取图、标注、读取像素并跳回捕获证据。资源和 Shader 候选可保存到工作台管理的作业目录。工具对应关系见 [RenderDocBread 迁移对照](FrameWorkbench/RenderDocBread-Migration.zh-CN.md)。
+
 ## 下载使用
 
 1. 从 [GitHub Releases](https://github.com/xxq667/pix-frame-workbench/releases/latest) 下载并双击 **PIX-Frame-Workbench-Setup-x64.exe**。同页提供 `SHA256SUMS.txt`。

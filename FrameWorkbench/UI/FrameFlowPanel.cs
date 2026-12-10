@@ -1,0 +1,900 @@
+using System.Globalization;
+using System.Windows.Documents;
+using Microsoft.PIX;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace FrameWorkbench;
+
+internal sealed partial class FrameFlowPanel
+{
+    private const double ActualWidth = 860;
+    private const int VirtualizedStageCount = 96;
+    private readonly EventNavigation navigation;
+    private readonly TextBox search = new() { MinWidth = 142, Margin = new(4, 3, 2, 3), ToolTip = "搜索阶段或 Global ID（Ctrl+F）" };
+    private readonly TextBlock title = Text("", 16, bold: true);
+    private readonly TextBlock summary = Text("");
+    private readonly TextBlock coverage = Text("");
+    private readonly TextBlock reviewStatus = Text("", bold: true);
+    private readonly Button editions;
+    private readonly TextBlock gaps = Text("");
+    private readonly TextBlock analysisStatus = Text("");
+    private readonly TextBlock operationStatus = Text("");
+    private readonly TextBlock matches = Text("");
+    private readonly ListBox directory = new() { BorderThickness = new(0), HorizontalContentAlignment = HorizontalAlignment.Stretch };
+    private readonly ListBox cards = new() { BorderThickness = new(0), HorizontalContentAlignment = HorizontalAlignment.Stretch };
+    private readonly HashSet<StageVisual> realized = [];
+    private readonly HashSet<FrameFlowStage> expanded = [];
+    private readonly HashSet<FrameFlowStage> moreExpanded = [];
+    private readonly HashSet<FrameFlowStage> moreCollapsedInFull = [];
+    private readonly Dictionary<FrameFlowTexture, FrameFlowPreview> previewCache = [];
+    private readonly Queue<FrameFlowTexture> previewOrder = new();
+    private readonly SemaphoreSlim previewGate = new(1);
+    private readonly Button save;
+    private readonly Button cancelExport;
+    private readonly Button nextMatch;
+    private readonly ComboBox readingView = new() { MinWidth = 100, Margin = new(4, 3, 2, 3) };
+    private CancellationTokenSource contextLifetime = new();
+    private CancellationTokenSource? visibleRequest;
+    private CancellationTokenSource? exportRequest;
+    private FrameFlowDocument? diagram;
+    private Row[] rows = [];
+    private FrameFlowStage[] searchResults = [];
+    private int matchIndex = -1;
+    private bool syncing, closed, fit = true;
+    private double zoom = 1;
+    private bool previewQueued;
+    private Row? scrollingTo;
+    private bool auxiliaryExpanded;
+    private FrameFlowView mode;
+
+    public DockPanel View { get; } = new() { LastChildFill = true };
+
+    private sealed record Row(FrameFlowPanel Owner, FrameFlowDocument Document, FrameFlowStage? Stage, bool QueueHeader, int Number = 0, bool Arrow = false)
+    {
+        public string Label => Stage == null ? Document.Presentation.AuxiliaryLabel :
+            $"{Number:D2}   {Stage.Title}";
+    }
+
+    private sealed record Media(FrameFlowTexture Texture, FrameworkElement Element, Image Image, TextBlock Status);
+
+    private sealed class StageVisual : ContentControl
+    {
+        private Row? row;
+        public readonly List<Media> Media = [];
+
+        public StageVisual()
+        {
+            HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            Loaded += (_, _) => Bind();
+            Unloaded += (_, _) => Unbind();
+            DataContextChanged += (_, _) => { if (IsLoaded) Bind(); };
+        }
+
+        private void Bind()
+        {
+            if (ReferenceEquals(row, DataContext) && row != null) return;
+            Unbind();
+            if (DataContext is not Row next) return;
+            row = next;
+            Content = next.Owner.BuildStage(next, Media, this);
+            next.Owner.realized.Add(this);
+            next.Owner.QueueVisiblePreviews();
+        }
+
+        private void Unbind()
+        {
+            row?.Owner.realized.Remove(this);
+            row = null;
+            Media.Clear();
+            Content = null;
+        }
+    }
+
+    public FrameFlowPanel(EventNavigation navigation)
+    {
+        this.navigation = navigation;
+        ApplyFlowTheme(View);
+        ConfigureList(cards);
+        ConfigureList(directory);
+        var canvas = new ScrollViewer { Content = cards, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        Point? dragStart = null;
+        double dragX = 0, dragY = 0;
+        editions = Button("切换审阅版本", "在当前草图和上次完整分析之间切换", navigation.SwitchFlowEdition);
+        save = Button("保存图片", "导出当前阅读视图，可分页保存 PNG", Export);
+        cancelExport = Button("取消导出", "停止读取和导出纹理预览", () => exportRequest?.Cancel());
+        cancelExport.Visibility = Visibility.Collapsed;
+        nextMatch = Button("下一处", "跳到下一个命中的阶段", () => FindNext(1));
+        var toolbar = new DockPanel { Margin = new(9, 5, 9, 2), LastChildFill = true };
+        readingView.ItemsSource = new[] { "画面流程", "完整技术" };
+        readingView.SelectedIndex = 0;
+        readingView.SelectionChanged += (_, _) =>
+        {
+            mode = readingView.SelectedIndex == 1 ? FrameFlowView.Full : FrameFlowView.Overview;
+            if (syncing || diagram == null) return;
+            var selected = (directory.SelectedItem as Row)?.Stage;
+            RefreshRows();
+            if (selected != null && rows.Any(r => ReferenceEquals(r.Stage, selected))) FocusStage(selected);
+        };
+        var controls = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+        foreach (var element in new UIElement[] { matches, nextMatch, readingView, editions, save, cancelExport,
+            Button("适应宽度", "按当前画布宽度排版", () => { fit = true; ResizeCanvas(); }),
+            Button("100%", "按标准宽度查看流程图", () => { fit = false; zoom = 1; ResizeCanvas(); }) })
+            controls.Children.Add(element);
+        DockPanel.SetDock(controls, Dock.Right);
+        toolbar.Children.Add(controls);
+        search.VerticalContentAlignment = VerticalAlignment.Center;
+        search.MinWidth = 48;
+        var searchField = new Grid();
+        searchField.Children.Add(search);
+        var prompt = Muted("搜索阶段、步骤或 Global ID（Ctrl+F）");
+        prompt.Margin = new(11, 0, 4, 0);
+        prompt.VerticalAlignment = VerticalAlignment.Center;
+        prompt.IsHitTestVisible = false;
+        searchField.Children.Add(prompt);
+        search.TextChanged += (_, _) => prompt.Visibility = search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        toolbar.Children.Add(searchField);
+        AutomationProperties.SetName(search, "搜索阶段或 Global ID");
+        AutomationProperties.SetName(readingView, "阅读视图");
+        AutomationProperties.SetName(directory, "渲染阶段目录");
+        AutomationProperties.SetName(cards, "帧渲染阶段");
+        search.TextChanged += (_, _) => Search();
+        View.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                search.Focus();
+                search.SelectAll();
+                e.Handled = true;
+            }
+            else if (search.IsKeyboardFocusWithin && e.Key == Key.Enter)
+            {
+                FindNext(Keyboard.Modifiers == ModifierKeys.Shift ? -1 : 1);
+                e.Handled = true;
+            }
+        };
+
+        var header = new StackPanel { Margin = new(9, 3, 9, 6) };
+        foreach (var label in new[] { title, summary, coverage, reviewStatus, gaps, analysisStatus, operationStatus }) header.Children.Add(label);
+        DockPanel.SetDock(toolbar, Dock.Top);
+        DockPanel.SetDock(header, Dock.Top);
+        View.Children.Add(toolbar);
+        View.Children.Add(header);
+
+        var body = new Grid();
+        var tocColumn = new ColumnDefinition { Width = new GridLength(202) };
+        body.ColumnDefinitions.Add(tocColumn);
+        body.ColumnDefinitions.Add(new ColumnDefinition());
+        var toc = new DockPanel { Margin = new(6, 3, 6, 3) };
+        var tocTitle = Text("渲染目录", bold: true);
+        tocTitle.Margin = new(4, 0, 2, 4);
+        DockPanel.SetDock(tocTitle, Dock.Top);
+        toc.Children.Add(tocTitle);
+        toc.Children.Add(directory);
+        body.Children.Add(toc);
+        directory.ItemTemplate = new DataTemplate
+        {
+            VisualTree = new FrameworkElementFactory(typeof(TextBlock)),
+        };
+        directory.ItemTemplate.VisualTree.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding(nameof(Row.Label)));
+        directory.ItemTemplate.VisualTree.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
+        directory.ItemContainerStyle = DirectoryStyle();
+        ScrollViewer.SetHorizontalScrollBarVisibility(directory, ScrollBarVisibility.Disabled);
+        directory.SelectionChanged += (_, _) =>
+        {
+            if (!syncing && directory.SelectedItem is Row row) FocusStage(row);
+        };
+        directory.PreviewMouseLeftButtonUp += (_, e) =>
+        {
+            if (e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement(directory, source) is ListBoxItem { Content: Row row })
+                FocusStage(row);
+        };
+
+        var cardStyle = new Style(typeof(ListBoxItem));
+        cardStyle.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(0)));
+        cardStyle.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
+        cardStyle.Setters.Add(new Setter(UIElement.FocusableProperty, false));
+        var itemTemplate = new ControlTemplate(typeof(ListBoxItem)) { VisualTree = new FrameworkElementFactory(typeof(ContentPresenter)) };
+        cardStyle.Setters.Add(new Setter(Control.TemplateProperty, itemTemplate));
+        cards.ItemContainerStyle = cardStyle;
+        cards.ItemTemplate = new DataTemplate { VisualTree = new FrameworkElementFactory(typeof(StageVisual)) };
+        ScrollViewer.SetHorizontalScrollBarVisibility(cards, ScrollBarVisibility.Disabled);
+        ScrollViewer.SetVerticalScrollBarVisibility(cards, ScrollBarVisibility.Auto);
+        ScrollViewer.SetCanContentScroll(cards, true);
+        VirtualizingPanel.SetIsVirtualizing(cards, true);
+        VirtualizingPanel.SetVirtualizationMode(cards, VirtualizationMode.Recycling);
+        VirtualizingPanel.SetScrollUnit(cards, ScrollUnit.Pixel);
+        Grid.SetColumn(canvas, 1);
+        body.Children.Add(canvas);
+        View.Children.Add(body);
+        canvas.SizeChanged += (_, _) => ResizeCanvas();
+        canvas.PreviewMouseWheel += (_, e) =>
+        {
+            if (!Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) return;
+            if (fit) zoom = cards.Width / ActualWidth;
+            fit = false;
+            zoom = Math.Clamp(zoom * Math.Pow(1.15, e.Delta / 120d), .45, 2.5);
+            ResizeCanvas();
+            e.Handled = true;
+        };
+        canvas.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (e.OriginalSource is not DependencyObject source || IsCardControl(source)) return;
+            var scroll = FindVisual<ScrollViewer>(cards);
+            if (scroll == null || !canvas.CaptureMouse()) return;
+            dragStart = e.GetPosition(canvas);
+            dragX = canvas.HorizontalOffset;
+            dragY = scroll.VerticalOffset;
+            e.Handled = true;
+        };
+        canvas.PreviewMouseMove += (_, e) =>
+        {
+            if (dragStart is not { } start || FindVisual<ScrollViewer>(cards) is not { } scroll) return;
+            var delta = e.GetPosition(canvas) - start;
+            canvas.ScrollToHorizontalOffset(dragX - delta.X);
+            scroll.ScrollToVerticalOffset(dragY - delta.Y / (fit ? 1 : zoom));
+        };
+        canvas.PreviewMouseLeftButtonUp += (_, _) =>
+        {
+            if (dragStart != null) canvas.ReleaseMouseCapture();
+        };
+        canvas.LostMouseCapture += (_, _) => dragStart = null;
+        body.SizeChanged += (_, e) => tocColumn.Width = new GridLength(e.NewSize.Width < 460 ? 0 : e.NewSize.Width < 720 ? 156 : 202);
+        cards.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, _) =>
+        {
+            SyncDirectory();
+            QueueVisiblePreviews();
+        }));
+        View.IsVisibleChanged += (_, _) =>
+        {
+            if (!View.IsVisible) visibleRequest?.Cancel();
+            else QueueVisiblePreviews();
+        };
+        SetDocument(null);
+
+        void ResizeCanvas()
+        {
+            cards.Width = fit ? Math.Max(1, canvas.ActualWidth - canvas.BorderThickness.Left - canvas.BorderThickness.Right) : ActualWidth;
+            cards.LayoutTransform = fit || zoom == 1 ? Transform.Identity : new ScaleTransform(zoom, zoom);
+            if (fit) canvas.ScrollToHorizontalOffset(0);
+        }
+
+        bool IsCardControl(DependencyObject source)
+        {
+            for (var item = source; item != null && item != canvas; item = item is Visual ?
+                 VisualTreeHelper.GetParent(item) : LogicalTreeHelper.GetParent(item))
+                if (item is ButtonBase or Slider or ScrollBar or Image or TextBlock or Expander or Thumb) return true;
+            return false;
+        }
+    }
+
+    internal void SetDocument(FrameFlowDocument? next)
+    {
+        CancelOperations();
+        diagram = next;
+        previewCache.Clear();
+        previewOrder.Clear();
+        expanded.Clear();
+        moreExpanded.Clear();
+        moreCollapsedInFull.Clear();
+        operationStatus.Text = "";
+        title.Text = next?.Title ?? next?.Name ?? "帧渲染流程图";
+        save.IsEnabled = next != null && exportRequest == null;
+        readingView.IsEnabled = next != null;
+        auxiliaryExpanded = false;
+        syncing = true;
+        try { readingView.SelectedIndex = 0; mode = FrameFlowView.Overview; }
+        finally { syncing = false; }
+        RefreshRows();
+        Search(move: false);
+    }
+
+    internal void RefreshFlowEditions()
+    {
+        editions.Content = navigation.FlowEditionLabel;
+        editions.Visibility = navigation.CanSwitchFlowEdition ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void RefreshRows()
+    {
+        visibleRequest?.Cancel();
+        scrollingTo = null;
+        rows = [];
+        summary.Text = "在 AI 对话中发送「绘制整帧渲染流程图」。";
+        coverage.Text = reviewStatus.Text = gaps.Text = "";
+        RefreshFlowEditions();
+        if (diagram is { } current)
+        {
+            var display = current.Presentation;
+            summary.Text = mode == FrameFlowView.Full ? current.Summary ?? "" : FrameFlowPresentation.Outcome(current);
+            coverage.Text = "原生动作覆盖 · " + display.Coverage(current, mode, auxiliaryExpanded);
+            coverage.ToolTip = string.Join("\n", current.PendingQueues.Select(q => $"队列 {q} · 待读取")
+                .Concat(current.MissingRanges.Select(r => $"队列 {r.Queue} · 未覆盖原生行 {r.First}–{r.Last}（{r.Count} 个动作）"))
+                .Concat((current.NativeAudit ?? []).Select(q =>
+                    $"队列 {q.Queue} · 原生行 {q.NativeRows} · 原清点 {q.PreviousCount} · 复核 {q.AuditedCount} · 间接父行 {q.IndirectParents} · 间接子行 {q.IndirectChildren}")));
+            reviewStatus.Text = current.ReviewLabel;
+            gaps.Text = string.Join("  ·  ", display.Gaps);
+            var projected = new List<Row>();
+            uint? queue = null;
+            int number = 0;
+            foreach (var stage in display.Stages(current, mode, auxiliaryExpanded))
+            {
+                bool auxiliary = mode == FrameFlowView.Overview && display.IsAuxiliary(stage);
+                if (auxiliary && !projected.Any(r => r.Stage == null))
+                {
+                    projected.Add(new(this, current, null, false));
+                    queue = null;
+                }
+                projected.Add(new(this, current, stage, queue != stage.Queue, ++number, queue == stage.Queue));
+                queue = stage.Queue;
+            }
+            if (mode == FrameFlowView.Overview && display.AuxiliaryStages > 0 && !auxiliaryExpanded)
+                projected.Add(new(this, current, null, false));
+            rows = projected.ToArray();
+        }
+        syncing = true;
+        try
+        {
+            // With a short document, measure each card at its full height so stage
+            // targets use real offsets even when their content is below the viewport.
+            int contents = rows.Length + rows.Sum(r => (r.Stage?.Textures.Length ?? 0) + (r.Stage?.Steps?.Length ?? 0));
+            VirtualizingPanel.SetIsVirtualizing(cards, contents > VirtualizedStageCount);
+            cards.ItemsSource = directory.ItemsSource = rows;
+            directory.SelectedIndex = rows.Length == 0 ? -1 : 0;
+        }
+        finally { syncing = false; }
+        QueueVisiblePreviews();
+    }
+
+    internal void SetFlowStatus(string message)
+    {
+        analysisStatus.Text = message;
+        analysisStatus.Visibility = message.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    internal void ReplayChanged()
+    {
+        visibleRequest?.Cancel();
+        foreach (var pair in previewCache.Where(pair => pair.Value.Image == null).ToArray()) previewCache.Remove(pair.Key);
+        previewOrder.Clear();
+        foreach (var key in previewCache.Keys) previewOrder.Enqueue(key);
+        QueueVisiblePreviews();
+    }
+
+    internal void Close()
+    {
+        closed = true;
+        contextLifetime.Cancel();
+        contextLifetime.Dispose();
+    }
+
+    internal void CancelOperations()
+    {
+        contextLifetime.Cancel();
+        contextLifetime.Dispose();
+        contextLifetime = new();
+    }
+
+    private void Search(bool move = true)
+    {
+        string query = search.Text.Trim();
+        if (query.StartsWith("Global ID ", StringComparison.OrdinalIgnoreCase)) query = query[10..].Trim();
+        else if (query.StartsWith("EID ", StringComparison.OrdinalIgnoreCase)) query = query[4..].Trim();
+        var stages = diagram?.Stages ?? [];
+        searchResults = query.Length == 0 ? [] : uint.TryParse(query, NumberStyles.None, CultureInfo.InvariantCulture, out uint id)
+            ? stages.Where(stage => stage.EventIds.Contains(id)).ToArray()
+            : stages.Where(stage => stage.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                stage.Steps?.Any(step => step.Title.Contains(query, StringComparison.OrdinalIgnoreCase)) == true).ToArray();
+        matchIndex = -1;
+        nextMatch.IsEnabled = searchResults.Length > 0;
+        matches.Text = query.Length == 0 ? "" : searchResults.Length == 0 ? "无匹配" : $"{searchResults.Length} 个匹配";
+        if (move && searchResults.Length > 0) FindNext(1);
+    }
+
+    private void FocusStage(FrameFlowStage stage)
+    {
+        if (mode == FrameFlowView.Overview && !auxiliaryExpanded && diagram?.Presentation.IsAuxiliary(stage) == true)
+        {
+            auxiliaryExpanded = true;
+            RefreshRows();
+        }
+        if (rows.FirstOrDefault(r => ReferenceEquals(r.Stage, stage)) is { } row) FocusStage(row);
+    }
+
+    private void ToggleAuxiliary()
+    {
+        auxiliaryExpanded = !auxiliaryExpanded;
+        RefreshRows();
+        if (rows.FirstOrDefault(r => r.Stage == null) is { } row) FocusStage(row);
+    }
+
+    private void FindNext(int direction)
+    {
+        if (searchResults.Length == 0) return;
+        matchIndex = matchIndex < 0 ? (direction > 0 ? 0 : searchResults.Length - 1) :
+            (matchIndex + direction + searchResults.Length) % searchResults.Length;
+        FocusStage(searchResults[matchIndex]);
+        matches.Text = $"{matchIndex + 1}/{searchResults.Length}";
+    }
+
+    private void FocusStage(Row row)
+    {
+        if (!ReferenceEquals(row.Document, diagram)) return;
+        scrollingTo = row;
+        syncing = true;
+        try
+        {
+            directory.SelectedItem = row;
+            directory.ScrollIntoView(row);
+            cards.ScrollIntoView(row);
+            _ = View.Dispatcher.InvokeAsync(() =>
+            {
+                if (!ReferenceEquals(scrollingTo, row) || !ReferenceEquals(diagram, row.Document)) return;
+                cards.UpdateLayout();
+                if (cards.ItemContainerGenerator.ContainerFromItem(row) is FrameworkElement item &&
+                    FindVisual<ScrollViewer>(cards) is { } scroll)
+                {
+                    var offset = item.TransformToAncestor(scroll).Transform(new Point()).Y;
+                    scroll.ScrollToVerticalOffset(scroll.VerticalOffset + offset);
+                }
+                _ = View.Dispatcher.InvokeAsync(() =>
+                {
+                    if (ReferenceEquals(scrollingTo, row)) scrollingTo = null;
+                    QueueVisiblePreviews();
+                }, DispatcherPriority.ContextIdle);
+            }, DispatcherPriority.Loaded);
+        }
+        finally { syncing = false; }
+    }
+
+    private static T? FindVisual<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T target) return target;
+            if (FindVisual<T>(child) is { } found) return found;
+        }
+        return null;
+    }
+
+    private void SyncDirectory()
+    {
+        if (syncing || scrollingTo != null || cards.ActualHeight <= 0) return;
+        var active = realized.Where(v => v.IsVisible && v.DataContext is Row && cards.IsAncestorOf(v))
+            .Select(v => (Row: (Row)v.DataContext, Bounds: v.TransformToAncestor(cards).TransformBounds(new Rect(v.RenderSize))))
+            .Where(v => v.Bounds.Bottom > 12 && v.Bounds.Top < cards.ActualHeight).OrderBy(v => v.Bounds.Top)
+            .Select(v => v.Row).FirstOrDefault();
+        if (active == null || ReferenceEquals(active, directory.SelectedItem)) return;
+        syncing = true;
+        try { directory.SelectedItem = active; directory.ScrollIntoView(active); }
+        finally { syncing = false; }
+    }
+
+    private FrameworkElement BuildStage(Row row, List<Media> media, StageVisual visual)
+    {
+        var section = StageSection();
+        if (row.Stage is not { } stage)
+        {
+            var auxiliary = BuildAuxiliaryText(row.Document);
+            auxiliary.Children.Add(Button(auxiliaryExpanded ? "收起辅助事件" : "展开辅助事件", "切换辅助事件详情", ToggleAuxiliary));
+            section.Children.Add(Card(auxiliary));
+            return section;
+        }
+
+        bool full = mode == FrameFlowView.Full;
+        var display = row.Document.Presentation;
+        if (row.Arrow) section.Children.Add(FlowArrow());
+        if (row.QueueHeader) section.Children.Add(Text($"GPU 队列 {stage.Queue}", 13, bold: true));
+        var content = BuildStageText(row.Document, stage, full, row.Number, () => navigation.GoToFlowStage(row.Document, stage),
+            action => navigation.GoToFlowAction(row.Document, action));
+        content.ContextMenu = FlowEvidenceMenu(() => navigation.ShareFlowEvidence(row.Document, stage, null));
+        var (main, more) = display.Media(stage);
+        var process = BuildFlowProcess(stage);
+        if (process != null) content.Children.Add(process);
+        var transfer = process == null ? display.Transformation(row.Document, stage) : null;
+        if (transfer is { } pair && main.Contains(pair.Output))
+        {
+            content.Children.Add(TransferGrid(Visualize(pair.Input, 218), Visualize(pair.Output, 218)));
+            main = main.Where(t => t != pair.Output && t != pair.Input).ToArray();
+            more = more.Where(t => t != pair.Input).ToArray();
+        }
+        AddMedia(content, main, Visualize);
+        if (FrameFlowPresentation.AnimationFrames(stage) is { Length: > 0 } frames)
+        {
+            var play = new Button { Content = $"播放连续结果（{frames.Length}）", HorizontalAlignment = HorizontalAlignment.Left };
+            play.Click += (_, _) => OpenFlowAnimation(row.Document, frames, play);
+            content.Children.Add(play);
+        }
+        if (more.Length > 0)
+        {
+            var gallery = new StackPanel();
+            var details = Expansion($"更多纹理（{more.Length}）", gallery,
+                full ? !moreCollapsedInFull.Contains(stage) : moreExpanded.Contains(stage));
+            bool built = false;
+            void Populate()
+            {
+                if (built) return;
+                AddMedia(gallery, more, Visualize);
+                built = true;
+            }
+            details.Expanded += (_, e) =>
+            {
+                if (!ReferenceEquals(e.OriginalSource, details)) return;
+                if (full) moreCollapsedInFull.Remove(stage);
+                else moreExpanded.Add(stage);
+                Populate();
+                QueueVisiblePreviews();
+            };
+            details.Collapsed += (_, e) =>
+            {
+                if (!ReferenceEquals(e.OriginalSource, details)) return;
+                if (full) moreCollapsedInFull.Add(stage);
+                else moreExpanded.Remove(stage);
+            };
+            if (details.IsExpanded) Populate();
+            content.Children.Add(details);
+        }
+        var technical = new StackPanel();
+        void PopulateTechnical()
+        {
+            if (technical.Children.Count != 0) return;
+            AddTechnicalText(technical, row.Document, stage, full, finding => navigation.GoToFlowReview(row.Document, finding));
+            AddHandoffs(technical, row.Document, stage, link => navigation.GoToFlowFact(row.Document, link.Producer));
+            if (display.EvidenceActions(stage) is { Length: > 0 } proofs)
+            {
+                var evidence = new StackPanel();
+                foreach (var proof in proofs)
+                    evidence.Children.Add(Button(EvidenceActionLabel(proof), "定位原生事件行",
+                        () => navigation.GoToFlowAction(row.Document, proof), isLink: true));
+                string label = proofs.Length == stage.ActionCount ? $"原生调用（{proofs.Length}）" : $"原生调用（{proofs.Length}/{stage.ActionCount}）";
+                technical.Children.Add(Expansion(label, evidence, false));
+            }
+        }
+        if (full || expanded.Contains(stage)) PopulateTechnical();
+        if (full)
+        {
+            if (technical.Children.Count > 0) content.Children.Add(technical);
+        }
+        else
+        {
+            var details = Expansion("技术证据", technical, expanded.Contains(stage));
+            details.Expanded += (_, e) => { if (ReferenceEquals(e.OriginalSource, details)) { PopulateTechnical(); expanded.Add(stage); } };
+            details.Collapsed += (_, e) => { if (ReferenceEquals(e.OriginalSource, details)) expanded.Remove(stage); };
+            content.Children.Add(details);
+        }
+        if (!full && transfer == null && process == null) AddHandoffs(content, row.Document, stage, showDetails: false);
+        section.Children.Add(Card(content));
+        return section;
+
+        FrameworkElement Visualize(FrameFlowTexture texture, int height)
+        {
+            var card = TextureCard(texture, height,
+                (snapshot, surface, image, status) =>
+                {
+                    var view = new Media(snapshot, surface, image, status);
+                    if (previewCache.TryGetValue(snapshot, out var cached)) Paint(view, cached);
+                    media.Add(view);
+                },
+                async snapshot =>
+                {
+                    if (!ReferenceEquals(visual.DataContext, row)) return;
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(contextLifetime.Token);
+                    timeout.CancelAfter(TimeSpan.FromSeconds(30));
+                    try
+                    {
+                        operationStatus.Text = "正在打开纹理…";
+                        await navigation.OpenFlowTexture(row.Document, snapshot, timeout.Token);
+                        if (ReferenceEquals(row.Document, diagram)) operationStatus.Text = "";
+                    }
+                    catch (OperationCanceledException)
+                    { if (ReferenceEquals(row.Document, diagram)) operationStatus.Text = "打开纹理超时或已取消"; }
+                    catch (Exception ex)
+                    { if (ReferenceEquals(row.Document, diagram)) operationStatus.Text = ex.Message; }
+                },
+                (target, channels) => OpenChannels(row.Document, texture, target, channels),
+                target => OpenVolume(row.Document, texture, target));
+            card.ContextMenu = FlowEvidenceMenu(() => navigation.ShareFlowEvidence(row.Document, stage, texture));
+            return card;
+        }
+    }
+
+    private static ContextMenu FlowEvidenceMenu(Action share)
+    {
+        var entry = new MenuItem { Header = "将证据加入 AI 对话" };
+        entry.Click += (_, _) => share();
+        var menu = new ContextMenu();
+        menu.Items.Add(entry);
+        return menu;
+    }
+
+    private void OpenFlowAnimation(FrameFlowDocument current, FrameFlowTexture[] frames, FrameworkElement anchor)
+    {
+        if (!ReferenceEquals(current, diagram)) return;
+        var panel = new StackPanel { Width = Math.Clamp(View.ActualWidth - 40, 270, 710) };
+        ApplyFlowTheme(panel);
+        var popup = new Popup { PlacementTarget = anchor, Placement = PlacementMode.Center, StaysOpen = false, AllowsTransparency = true };
+        var title = Text("", 15, bold: true);
+        var surface = PreviewSurface(320);
+        var image = new Image { Stretch = Stretch.Uniform };
+        var status = Text("");
+        surface.Children.Add(image);
+        panel.Children.Add(title);
+        panel.Children.Add(surface);
+        panel.Children.Add(status);
+        int index = 0;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+        var toggle = new Button { Content = "暂停" };
+        toggle.Click += (_, _) =>
+        {
+            timer.IsEnabled = !timer.IsEnabled;
+            toggle.Content = timer.IsEnabled ? "暂停" : "播放";
+        };
+        panel.Children.Add(toggle);
+        panel.Children.Add(Button("关闭", "关闭连续结果", () => popup.IsOpen = false));
+        popup.Child = Card(panel);
+        var request = CancellationTokenSource.CreateLinkedTokenSource(contextLifetime.Token);
+        var cancellation = request.Token;
+        var registration = cancellation.Register(() => _ = View.Dispatcher.BeginInvoke(() => popup.IsOpen = false));
+        popup.Closed += (_, _) => { timer.Stop(); request.Cancel(); registration.Dispose(); request.Dispose(); };
+        bool loading = false;
+        timer.Tick += (_, _) => { if (!loading) { index = (index + 1) % frames.Length; ShowFrame(); } };
+        popup.IsOpen = true;
+        toggle.Focus();
+        ShowFrame();
+        timer.Start();
+
+        async void ShowFrame()
+        {
+            loading = true;
+            var frame = frames[index];
+            title.Text = $"{frame.Name} · Global ID {frame.Fact.Global} · {index + 1}/{frames.Length}";
+            try
+            {
+                var preview = previewCache.GetValueOrDefault(frame) ?? await GetPreview(current, frame, cancellation);
+                cancellation.ThrowIfCancellationRequested();
+                if (preview.Image != null) Remember(frame, preview);
+                image.Source = preview.Image;
+                status.Text = preview.Status ?? "";
+            }
+            catch (OperationCanceledException) { }
+            finally { loading = false; }
+        }
+    }
+
+    private static StackPanel BuildAuxiliaryText(FrameFlowDocument document)
+    {
+        var stack = new StackPanel();
+        var display = document.Presentation;
+        stack.Children.Add(Text(display.AuxiliaryLabel, 16, bold: true));
+        foreach (var group in document.Stages.Where(display.IsAuxiliary).GroupBy(s => (s.Queue, Reason: display.AuxiliaryReason(s))))
+        {
+            var ranges = group.Select(StageAnchor).ToArray();
+            var visible = string.Join("、", ranges.Take(5)) + (ranges.Length > 5 ? $" 等 {ranges.Length} 段" : "");
+            var detail = Text($"队列 {group.Key.Queue} · {visible} · {group.Key.Reason}");
+            if (ranges.Length > 5) detail.ToolTip = string.Join("、", ranges);
+            stack.Children.Add(detail);
+        }
+        return stack;
+    }
+
+    private static string StageAnchor(FrameFlowStage stage)
+    {
+        var ids = stage.FirstId == stage.LastId ? $"{stage.FirstId}" : $"{stage.FirstId}–{stage.LastId}";
+        return stage.FirstId == uint.MaxValue ? $"原生行 {stage.First}–{stage.Last}" : $"Global ID {ids}";
+    }
+
+    private static string EvidenceActionLabel(FlowAction action) =>
+        (action.GlobalId is uint id ? $"Global ID {id} · " : "") + $"原生行 {action.Index} · {action.Name}";
+
+    private static StackPanel BuildStageText(FrameFlowDocument document, FrameFlowStage stage, bool full, int number,
+        Action? jump = null, Action<FlowAction>? jumpStep = null)
+    {
+        var stack = new StackPanel();
+        var heading = new DockPanel { Margin = new(0, 1, 0, 4) };
+        heading.Children.Add(StageNumber(number));
+        var name = jump == null ? (FrameworkElement)Text(stage.Title, 23, bold: true) : Button(stage.Title, "定位代表事件", jump, isLink: true, fontSize: 23);
+        name.VerticalAlignment = VerticalAlignment.Center;
+        heading.Children.Add(name);
+        stack.Children.Add(heading);
+        string anchor = $"{StageAnchor(stage)} · {stage.ActionCount} 个动作";
+        var pending = StageFindings(document, stage).ToArray();
+        if (pending.Length > 0) anchor += $" · {pending.Length} 项待核实";
+        if (document.Presentation.EvidenceStatus(stage) is { } status) anchor += " · " + status;
+        else if (stage.Steps is { Length: > 0 }) anchor += " · 已取证";
+        stack.Children.Add(Muted(anchor, 13));
+        var description = Text(full ? stage.Summary : FrameFlowPresentation.Description(stage), 15);
+        description.Margin = new(0, 5, 0, 7);
+        stack.Children.Add(description);
+        if (full) AddStageAnalysis(stack, stage, jumpStep);
+        return stack;
+    }
+
+    private static void AddStageAnalysis(StackPanel stack, FrameFlowStage stage, Action<FlowAction>? jumpStep = null)
+    {
+        if (stage.Algorithm is { } algorithm)
+        {
+            foreach (var input in algorithm.Inputs)
+                stack.Children.Add(Muted($"输入 · {input.Purpose}（Global ID {input.Fact.Global}）", 13));
+            foreach (var output in algorithm.Outputs)
+            {
+                string bytes = output.Fact.Binding.Bytes is { } range ? $" · 字节偏移 {range.Offset}，长度 {range.Length}" : "";
+                stack.Children.Add(Muted($"产出 · {output.Purpose}（Global ID {output.Fact.Global}{bytes}）", 13));
+                if (output.SampleHex is { } sample) stack.Children.Add(Muted($"绑定视图起始 {sample.Length / 2} 字节 · {sample}", 12));
+            }
+        }
+        foreach (var step in stage.Steps ?? [])
+        {
+            var label = jumpStep == null ? (FrameworkElement)Text(step.Title, 13, bold: true) :
+                Button(step.Title, "定位步骤 · " + EvidenceActionLabel(step.Action), () => jumpStep(step.Action), isLink: true);
+            stack.Children.Add(label);
+            stack.Children.Add(Muted(step.Calculation, 13));
+        }
+    }
+
+    private static IEnumerable<FrameFlowReview> StageFindings(FrameFlowDocument document, FrameFlowStage stage) =>
+        (document.Review ?? []).Where(f => f.Queue == stage.Queue && f.Index >= stage.First && f.Index <= stage.Last);
+
+    private static void AddTechnicalText(StackPanel stack, FrameFlowDocument document, FrameFlowStage stage, bool summaryShown,
+        Action<FrameFlowReview>? visit = null)
+    {
+        if (!summaryShown && stage.Technical == null && stage.Steps == null) stack.Children.Add(Text(stage.Summary));
+        if (stage.Technical is { Length: > 0 } technical) stack.Children.Add(Text(technical));
+        if (!string.IsNullOrWhiteSpace(stage.Caveat)) stack.Children.Add(Text(stage.Caveat));
+        if (!summaryShown) AddStageAnalysis(stack, stage);
+        foreach (var step in stage.Steps ?? [])
+            stack.Children.Add(Muted($"{step.Title} · {EvidenceActionLabel(step.Action)}" +
+                (step.Anchor is { Length: > 0 } anchor ? $" · {anchor}" : "")));
+        foreach (var group in StageFindings(document, stage).GroupBy(f => f.ResourceVersion))
+        {
+            var rows = new StackPanel();
+            foreach (var finding in group)
+            {
+                string label = $"原生行 {finding.Index} · {finding.Slot} {finding.Message}";
+                rows.Children.Add(visit == null ? Muted(label) : Button(label, "定位待核实事件", () => visit(finding), isLink: true));
+                if (!string.IsNullOrWhiteSpace(finding.Impact)) rows.Children.Add(Muted(finding.Impact));
+                if (!string.IsNullOrWhiteSpace(finding.NextAction)) rows.Children.Add(Muted(finding.NextAction));
+            }
+            var resource = group.Key.Resource is { } id ? $" · 资源 #{id}" : "";
+            stack.Children.Add(group.Count() == 1 || visit == null ? rows : Expansion(
+                $"原生行 {group.Key.Index}{resource} · {group.Count()} 项待核实", rows, false));
+        }
+        foreach (var omission in stage.Algorithm?.Omissions ?? [])
+            stack.Children.Add(Muted($"附件省略 · Global ID {omission.Fact.Global} · {omission.Fact.Binding.Slot} · {omission.Reason}"));
+    }
+
+    private static void AddHandoffs(StackPanel stack, FrameFlowDocument document, FrameFlowStage stage,
+        Action<PassHandoff>? visit = null, bool showDetails = true)
+    {
+        var groups = stage.Inputs.Distinct().GroupBy(link => new
+        {
+            link.Producer.Resource, link.Producer.Queue, link.Producer.Binding.View,
+            link.Producer.Binding.Position, ReadPosition = link.Consumer.Binding.Position,
+            Source = document.Stages.FirstOrDefault(s => FrameFlowPresentation.Contains(s, link.Producer)),
+        });
+        foreach (var group in groups)
+        {
+            var first = group.First();
+            string resource = first.Producer.ResourceName ?? $"资源 #{first.Producer.Resource}";
+            if (!showDetails)
+            {
+                stack.Children.Add(Text($"已核实交接 · {group.Key.Source?.Title ?? $"队列 {group.Key.Queue}"} → 本阶段 · {resource}"));
+                continue;
+            }
+            stack.Children.Add(Text(resource, bold: true));
+            foreach (var link in group)
+            {
+                string from = $"队列 {link.Producer.Queue} / Global ID {link.Producer.Global} / {link.Producer.Binding.Slot}";
+                string to = $"队列 {link.Consumer.Queue} / Global ID {link.Consumer.Global} / {link.Consumer.Binding.Slot}";
+                string range = link.Producer.Binding.View is { } view ? $" · Mip {view.Mip} / 切片 {view.Slice}" : "";
+                string description = $"{from} → {to}{range}";
+                stack.Children.Add(visit == null ? Text(description) : Button(description, "定位上游写入事件", () => visit(link), isLink: true));
+            }
+        }
+    }
+
+    private void QueueVisiblePreviews()
+    {
+        if (closed || previewQueued || !View.IsVisible) return;
+        previewQueued = true;
+        _ = View.Dispatcher.InvokeAsync(() =>
+        {
+            previewQueued = false;
+            LoadVisible();
+        }, DispatcherPriority.Background);
+    }
+
+    internal async void LoadVisible()
+    {
+        if (closed || !View.IsVisible || exportRequest != null || visibleRequest != null || diagram is not { } current ||
+            !navigation.IsCurrentFlow(current)) return;
+        var viewport = new Rect(new Size(Math.Min(cards.ActualWidth, View.ActualWidth), cards.ActualHeight));
+        var shown = realized.SelectMany(v => v.Media).Where(m => m.Element.IsVisible && cards.IsAncestorOf(m.Element) &&
+            viewport.IntersectsWith(m.Element.TransformToAncestor(cards).TransformBounds(new Rect(m.Element.RenderSize))))
+            .OrderBy(m => m.Element.TransformToAncestor(cards).Transform(new Point()).Y).ToArray();
+        foreach (var media in shown)
+            if (previewCache.TryGetValue(media.Texture, out var cache)) Paint(media, cache);
+        var pending = shown.FirstOrDefault(m => !previewCache.ContainsKey(m.Texture));
+        if (pending == null) return;
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(contextLifetime.Token);
+        visibleRequest = request;
+        pending.Status.Text = "正在读取预览…";
+        try
+        {
+            var answer = await GetPreview(current, pending.Texture, request.Token);
+            if (!request.IsCancellationRequested && ReferenceEquals(current, diagram))
+            {
+                Remember(pending.Texture, answer);
+                Paint(pending, answer);
+            }
+        }
+        catch (OperationCanceledException)
+        { if (ReferenceEquals(diagram, current)) pending.Status.Text = "等待预览"; }
+        finally
+        {
+            visibleRequest = null;
+            QueueVisiblePreviews();
+        }
+    }
+
+    private async Task<FrameFlowPreview> GetPreview(FrameFlowDocument current, FrameFlowTexture texture, CancellationToken token)
+    {
+        await previewGate.WaitAsync(token);
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(18));
+            try { return await navigation.ReadFlowPreview(current, texture, timeout.Token); }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested && timeout.IsCancellationRequested)
+            { return new(null, "读取预览超时"); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            { return new(null, FrameFlowText.Limit(ex.Message, 140)); }
+        }
+        finally { previewGate.Release(); }
+    }
+
+    private void Remember(FrameFlowTexture texture, FrameFlowPreview result)
+    {
+        if (!previewCache.ContainsKey(texture)) previewOrder.Enqueue(texture);
+        previewCache[texture] = result;
+        while (previewOrder.Count > 48) previewCache.Remove(previewOrder.Dequeue());
+    }
+
+    private static void Paint(Media media, FrameFlowPreview preview)
+    {
+        media.Image.Source = preview.Image;
+        media.Status.Text = preview.Status ?? "";
+        media.Status.Visibility = preview.Image == null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static TextBlock Text(string value, double size = 12, bool bold = false) => new()
+    {
+        Text = value, TextWrapping = TextWrapping.Wrap, FontSize = size,
+        FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, Margin = new(0, 2, 0, 2),
+    };
+
+    private static Button Button(string label, string hint, Action click, bool isLink = false, double fontSize = 14)
+    {
+        var button = OutputWorkbench.MakeButton(label, hint, click);
+        if (isLink)
+        {
+            var text = Text(label, fontSize, bold: true);
+            text.TextDecorations = TextDecorations.Underline;
+            button.Content = text;
+            button.HorizontalAlignment = HorizontalAlignment.Left;
+            button.HorizontalContentAlignment = HorizontalAlignment.Left;
+            button.BorderThickness = new(0);
+            button.Padding = new(0);
+            button.Margin = new(0);
+            button.Background = Brushes.Transparent;
+            button.Cursor = Cursors.Hand;
+        }
+        return button;
+    }
+}
