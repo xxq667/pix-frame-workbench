@@ -68,7 +68,7 @@ var stock = StockLayout(gpuDefaults);
 var template = MakeLayout(stock);
 stock["IsDefault"] = false;
 template["IsDefault"] = true;
-template["Description"] = "纹理画布、帧渲染流程图、事件浏览器与 Global ID 资源时间线";
+template["Description"] = "纹理画布、着色器工作区、帧渲染流程图和事件浏览器";
 gpuDefaults.Add(template);
 ui.Resources[ui.Resources.IndexOf(resource)] = new EmbeddedResource(defaultsName, resource.Attributes,
     Encoding.UTF8.GetBytes(defaults.ToJsonString()));
@@ -145,7 +145,7 @@ JsonObject MakeLayout(JsonObject stockLayout)
     var clone = (JsonObject)stockLayout.DeepClone();
     clone["Name"] = layoutName;
     clone["BasedOn"] = "Default";
-    clone["Version"] = "5.1";
+    clone["Version"] = "5.2";
     var dock = clone["DockingPanel"]!;
     var tabs = dock["RootPanel"]!["$items"]![0]!["$items"]![0]!["$items"]!.AsArray();
     var stockPipeline = tabs.Single(tab => Descendants(tab!["LayoutRoot"])
@@ -197,7 +197,8 @@ JsonObject MakeLayout(JsonObject stockLayout)
                 ["$type"] = "LayoutDocumentPaneGroup", ["Orientation"] = "Horizontal", ["DockHeight"] = "0.89*",
                 ["$items"] = new JsonArray(
                     Column("0.24*", Pane("StateView", true, "事件浏览器")),
-                    Column("0.57*", Pane("PipelineView", true, outputTitle), Pane("StateView", false, "帧渲染流程图")),
+                    Column("0.57*", Pane("PipelineView", true, outputTitle), Pane("StateView", false, "帧渲染流程图"),
+                        Pane("StateView", false, "着色器工作区")),
                     Column("0.19*", Pane("StateView", true, "纹理浏览"), Pane("StateView", false, "AI 对话"), Pane("GpuPipelineStateView", false),
                         Pane("D3DApiCallDetailsView", false), Pane("GpuResourceTableView", false)))
             })

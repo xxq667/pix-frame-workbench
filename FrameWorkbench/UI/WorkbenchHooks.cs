@@ -32,6 +32,7 @@ public static class WorkbenchHooks
                     "纹理浏览" => ShowingChat ? holder.Child : Owner?.Browser.View,
                     "AI 对话" => ShowingChat || Owner?.ChatFloating==true ? null : Owner?.ChatPane,
                     "帧渲染流程图" => Owner?.FlowFloating == true ? null : Owner?.Navigation.Flow.View,
+                    "着色器工作区" => Owner?.ShaderWorkspaceFloating == true ? null : Owner?.ShaderWorkspacePanel,
                     "事件浏览器" => Owner?.Navigation.EventView,
                     "资源时间线" => Owner?.Navigation.TimelineView,
                     _ => null
@@ -62,7 +63,7 @@ public static class WorkbenchHooks
     }
 
     public static bool IsWorkbenchPane(StateView view) =>
-        view.ViewSource?.Title is "纹理浏览" or "AI 对话" or "事件浏览器" or "资源时间线" or "帧渲染流程图";
+        view.ViewSource?.Title is "纹理浏览" or "AI 对话" or "事件浏览器" or "资源时间线" or "帧渲染流程图" or "着色器工作区";
 
     public static void AttachWorkbenchPane(StateView view)
     {
@@ -101,8 +102,10 @@ public static class WorkbenchHooks
             for (DependencyObject? parent = view; parent != null; parent = VisualTreeHelper.GetParent(parent))
                 if (parent is Microsoft.PIX.Docking.PixDockingManager dock)
                 {
-                    var flow = dock.ContentElements.FirstOrDefault(p => p.Title == "帧渲染流程图" ||
-                        p.Content is PixViewFrame { ViewSource.Title: "帧渲染流程图" });
+                    string title = view.ViewSource.Title;
+                    if (title is not ("帧渲染流程图" or "着色器工作区")) return;
+                    var flow = dock.ContentElements.FirstOrDefault(p => p.Title == title ||
+                        p.Content is PixViewFrame frame && frame.ViewSource?.Title == title);
                     var output = dock.ContentElements.FirstOrDefault(p => p.Title == "输出（Output）" ||
                         p.Content is PixViewFrame { ViewSource.Title: "输出（Output）" });
                     if (flow == null || output == null || !flow.IsSelected) continue;

@@ -261,7 +261,11 @@ internal sealed partial class ChatPanel
                 if (before.FirstOrDefault() is { Key: not null } first) watch.Start(first.Key, first.Value);
                 await using var bridge = new PixChatToolPipe(Dispatcher, async (call, token) =>
                 {
-                    if (!CurrentScope())
+                    string? shaderJob = call["name"]?.ToString() == "pix_get_shader_workspace_job" ? call["arguments"]?["jobId"]?.ToString() : null;
+                    bool ShaderJobScope() => shaderJob != null && store != null && pix.ChatDocumentActive &&
+                        string.Equals(store.CapturePath, pix.CapturePath, StringComparison.OrdinalIgnoreCase) &&
+                        pix.Navigation.ShaderWorkspaceContinuation(turn, shaderJob);
+                    if (!CurrentScope() && !ShaderJobScope())
                         throw new InvalidOperationException("该轮对话的捕获、回放或绑定工程已变化。");
                     string name = call["name"]?.ToString() ?? "";
                     bool prepare = name == "pix_prepare_frame_render_flow" ||
@@ -308,7 +312,7 @@ internal sealed partial class ChatPanel
                                 Save(owner);
                                 advances = true;
                             });
-                        if (!CurrentScope())
+                        if (!CurrentScope() && !ShaderJobScope())
                             throw new InvalidOperationException("该轮对话的捕获、回放或绑定工程已变化。");
                         token.ThrowIfCancellationRequested();
                         if (png != null && name == "pix_get_unreal_job" && displayedJobImages.Add(ChatStore.Hash(png))) advances = true;

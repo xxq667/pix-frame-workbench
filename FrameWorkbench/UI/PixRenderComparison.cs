@@ -16,7 +16,7 @@ internal static class PixRenderComparison
     private const int DdsHeader = 148;
     private const string NativePng = " · native PNG";
 
-    internal enum PixelFormat { Bgra8, Rgba16Float, Rgba32Float, R11G11B10Float }
+    internal enum PixelFormat { Bgra8, Rgba16Float, Rgba32Float, R11G11B10Float, Rgba8, R10G10B10A2 }
 
     internal sealed record Input(PixExportReceipt Reference, string File, string Stage, string Context,
         int Width, int Height, int Left, int Top, int RegionWidth, int RegionHeight, PixelFormat Format)
@@ -217,9 +217,9 @@ internal static class PixRenderComparison
         return sorted[lower] + (sorted[(int)Math.Ceiling(position)] - sorted[lower]) * (position - lower);
     }
 
-    private static Rgb Pixel(byte[] pixels, int index, PixelFormat format)
+    private static Rgb Pixel(byte[] pixels, int index, PixelFormat format, int offset = 0)
     {
-        int position = index * Stride(format);
+        int position = offset + index * Stride(format);
         if (format == PixelFormat.Rgba32Float)
             return new Rgb(BitConverter.ToSingle(pixels, position), BitConverter.ToSingle(pixels, position + 4),
                 BitConverter.ToSingle(pixels, position + 8));
@@ -231,7 +231,78 @@ internal static class PixRenderComparison
             var rgb = DecodeR11G11B10(BinaryPrimitives.ReadUInt32LittleEndian(pixels.AsSpan(position, 4)));
             return new Rgb(rgb.R, rgb.G, rgb.B);
         }
+        if (format == PixelFormat.Rgba8)
+            return new Rgb(pixels[position] / 255f, pixels[position + 1] / 255f, pixels[position + 2] / 255f);
+        if (format == PixelFormat.R10G10B10A2)
+        {
+            uint bits = BinaryPrimitives.ReadUInt32LittleEndian(pixels.AsSpan(position, 4));
+            return new Rgb((bits & 1023) / 1023f, ((bits >> 10) & 1023) / 1023f, ((bits >> 20) & 1023) / 1023f);
+        }
         return new Rgb(pixels[position + 2] / 255f, pixels[position + 1] / 255f, pixels[position] / 255f);
+    }
+
+    internal static byte[] PreviewColorTargetDds(byte[] dds, CancellationToken token)
+    {
+        int Field(int position) => BinaryPrimitives.ReadInt32LittleEndian(dds.AsSpan(position, 4));
+        if (dds.Length < DdsHeader || dds.Length > MaxFileBytes || !dds.AsSpan(0, 4).SequenceEqual("DDS "u8) ||
+            Field(4) != 124 || Field(76) != 32 || !dds.AsSpan(84, 4).SequenceEqual("DX10"u8) ||
+            Field(132) != 3 || (Field(136) & 4) != 0 || Field(140) != 1)
+            throw new InvalidDataException("RT 预览需要单张 2D DX10 DDS。");
+        int dxgi = Field(128), height = Field(12), width = Field(16);
+        var format = dxgi switch
+        {
+            2 => PixelFormat.Rgba32Float,
+            10 => PixelFormat.Rgba16Float,
+            24 => PixelFormat.R10G10B10A2,
+            26 => PixelFormat.R11G11B10Float,
+            28 or 29 => PixelFormat.Rgba8,
+            87 or 88 or 91 or 93 => PixelFormat.Bgra8,
+            _ => throw new InvalidDataException($"RT 预览暂未支持 DXGI 格式 {dxgi}。"),
+        };
+        int stride = Stride(format);
+        long pixels = (long)width * height;
+        if (width <= 0 || height <= 0 || width > MaxDimension || height > MaxDimension || pixels > MaxPixels ||
+            ((Field(8) & 8) != 0 && Field(20) != (long)width * stride) || dds.Length < DdsHeader + pixels * stride)
+            throw new InvalidDataException("RT 的 DDS 基准 Mip 尺寸或数据无效。");
+        bool linear = dxgi is not (29 or 91 or 93);
+        var mapped = new byte[pixels * 4];
+        for (int y = 0; y < height; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            for (int x = 0; x < width; x++)
+            {
+                int pixel = y * width + x;
+                PreviewRgb(mapped, pixel * 4, Pixel(dds, pixel, format, DdsHeader), linear);
+            }
+        }
+        return ChatAnnotation.Encode(BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, mapped, width * 4));
+    }
+
+    internal sealed record TargetDelta(int ChangedPixels, int PixelCount, int MaxRgbCodeDelta)
+    {
+        internal bool DisplayMatches => ChangedPixels <= PixelCount / 10_000 && MaxRgbCodeDelta <= 4;
+    }
+
+    internal static TargetDelta CompareTargetPreviews(byte[] expected, byte[] actual, CancellationToken token)
+    {
+        var reference = ChatAnnotation.Decode(expected);
+        int width = reference.PixelWidth, height = reference.PixelHeight;
+        using var expectedPng = new MemoryStream(expected, writable: false);
+        using var observedPng = new MemoryStream(actual, writable: false);
+        byte[] a = DecodePng(expectedPng, width, height), b = DecodePng(observedPng, width, height);
+        int changed = 0, largest = 0;
+        for (int y = 0; y < height; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            for (int x = 0; x < width; x++)
+            {
+                int i = (y * width + x) * 4;
+                int max = Math.Max(Math.Abs(a[i] - b[i]), Math.Max(Math.Abs(a[i + 1] - b[i + 1]), Math.Abs(a[i + 2] - b[i + 2])));
+                if (max > 0) changed++;
+                largest = Math.Max(max, largest);
+            }
+        }
+        return new(changed, width * height, largest);
     }
 
     internal static (float R, float G, float B) DecodeR11G11B10(uint bits)

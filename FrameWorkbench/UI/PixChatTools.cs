@@ -41,7 +41,8 @@ internal sealed class PixChatToolPipe : IAsyncDisposable
                         if (line.Length > PixMcpProtocol.MaximumCallChars || JsonNode.Parse(line) is not JsonObject call)
                             throw new InvalidDataException("PIX 工具请求无效。");
                         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-                        timeout.CancelAfter(TimeSpan.FromSeconds(PixMcpProtocol.IsFlowCall(call) ? 180 : 20));
+                        timeout.CancelAfter(TimeSpan.FromSeconds(PixMcpProtocol.IsFlowCall(call) ? 180 :
+                            call["name"]?.ToString() == "pix_open_shader_workspace" ? 90 : 20));
                         var pending = await dispatcher.InvokeAsync(() => run(call, timeout.Token), DispatcherPriority.Background, timeout.Token);
                         reply = await pending;
                         timeout.Token.ThrowIfCancellationRequested();
@@ -88,8 +89,13 @@ internal sealed partial class EventNavigation
         {
             ResumeJobIds = turn.UnrealResumed ? turn.UnrealJobs.Where(job => job.ProjectId == turn.ProjectId).Select(job => job.Id).ToArray() : [],
         };
-        Check();
         var (tool, arguments) = PixMcpProtocol.Validate(call);
+        if (tool == PixTool.GetShaderWorkspaceJob)
+        {
+            if (closed || document.IsClosed) throw new InvalidOperationException("该轮对话的捕获已关闭。");
+            return ShaderWorkspaceJobStatus(arguments["jobId"]!.GetValue<string>());
+        }
+        Check();
         if (ResumableDraft(turn, turn.Id)?.Validation?.Running == true &&
             tool is not (PixTool.GetFrameRenderFlow or PixTool.OpenFrameRenderFlow or PixTool.PrepareFrameRenderFlow
                 or PixTool.ValidateFrameRenderFlow or PixTool.GetContext or PixTool.LoadSkill or PixTool.ListSkills or PixTool.ListCapabilities))
@@ -142,7 +148,8 @@ internal sealed partial class EventNavigation
             PixTool.QueryProjectAssets => await QueryProject(),
             PixTool.GetShaderMetadata => await ShaderMetadata(),
             PixTool.PrepareShaderWorkspace => await PrepareShaderWorkspace(),
-            PixTool.CompileShaderWorkspace => await CompileShaderWorkspace(),
+            PixTool.CompileShaderWorkspace when arguments.ContainsKey("jobId") => await CompileShaderWorkspace(),
+            PixTool.CompileShaderWorkspace or >= PixTool.OpenShaderWorkspace => await CallShaderWorkspace(tool, turn, arguments, token),
             PixTool.GetMeshInput => await MeshInput(),
             PixTool.GetEventTiming => EventTiming(),
             PixTool.GetDebugMessages => DebugMessages(),

@@ -44,6 +44,7 @@ internal static class PixChatSkills
         new("explain-event", "事件与整帧解释"),
         new("trace-resource", "资源追踪"),
         new("analyze-shader", "Shader 分析"),
+        new("shader-workspace", "着色器工作区"),
         new("capture-evidence", "捕获取证"),
         new("export-resource", "资源导出"),
         new("project-assets", "工程资产索引"),

@@ -2,7 +2,8 @@
 param(
     [string] $SourceDirectory = (Join-Path $env:ProgramFiles 'Microsoft PIX/2611.19'),
     [string] $DestinationDirectory = (Join-Path (Split-Path $PSScriptRoot -Parent) 'dist/workbench'),
-    [string] $Dotnet = 'dotnet'
+    [string] $Dotnet = 'dotnet',
+    [switch] $EnableIsolatedShaderReplay
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,5 +32,9 @@ if ($LASTEXITCODE -ne 0) { throw "Workbench patch failed in $staging" }
 $licenses = Join-Path $staging 'Licenses/FrameWorkbench'
 [IO.Directory]::CreateDirectory($licenses) | Out-Null
 Copy-Item (Join-Path $payload 'licenses/*') $licenses
+if ($EnableIsolatedShaderReplay) {
+    & (Join-Path $PSScriptRoot 'ShaderReplay/Build-IsolatedReplay.ps1') -SourceDirectory $source `
+        -DestinationDirectory (Join-Path $staging 'ShaderReplay') -BuildDirectory $build
+}
 [IO.Directory]::Move($staging, $destination)
 Write-Output (Join-Path $destination 'WinPix.exe')

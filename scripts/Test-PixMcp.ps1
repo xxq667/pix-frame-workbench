@@ -39,6 +39,9 @@ try {
         'pix_get_texture_evidence', 'pix_index_project_assets', 'pix_compile_shader_workspace', 'pix_open_frame_render_flow',
         'pix_prepare_frame_render_flow', 'pix_get_frame_render_flow', 'pix_inspect_frame_render_stage',
         'pix_validate_frame_render_flow', 'pix_publish_frame_render_flow', 'pix_render_frame_render_flow_diagram',
+        'pix_open_shader_workspace', 'pix_get_shader_workspace', 'pix_recover_shader_workspace', 'pix_write_shader_workspace',
+        'pix_publish_shader_workspace_review', 'pix_apply_shader_candidate', 'pix_restore_shader_replay', 'pix_get_shader_workspace_job',
+        'pix_set_shader_workspace_watch', 'pix_shader_rt_preview', 'pix_shader_debug_snapshot',
         'pix_inspect_unreal_level_materials', 'pix_copy_unreal_level_materials', 'pix_compare_unreal_render',
         'pix_run_unreal_python', 'pix_query_unreal_editor', 'pix_edit_unreal_editor') {
         if ($tool -cnotin $list.name) { throw "Missing tool $tool." }
@@ -71,6 +74,13 @@ try {
         @{name='pix_validate_frame_render_flow'; arguments=@{flowId='0'*32; baseRevision='1'*32; cardReviews=@()}},
         @{name='pix_validate_frame_render_flow'; arguments=@{flowId='0'*32; baseRevision='1'*32; stageUpdates=@{}; cardReviews=@(@{ordinal=0})}},
         @{name='pix_get_shader'; arguments=@{stage='CS'; flowId='bad'}},
+        @{name='pix_open_shader_workspace'; arguments=@{stage='PS'; queue=1; show=$true}},
+        @{name='pix_open_shader_workspace'; arguments=@{stage='PS'; show='true'}},
+        @{name='pix_compile_shader_workspace'; arguments=@{workspaceId='A'*64}},
+        @{name='pix_compile_shader_workspace'; arguments=@{workspaceId='A'*64; revision='B'*64; jobId='C'*64}},
+        @{name='pix_apply_shader_candidate'; arguments=@{workspaceId='A'*64; revision='B'*64; candidateId='../manifest.json'}},
+        @{name='pix_shader_rt_preview'; arguments=@{workspaceId='A'*64; revision='B'*64; offset=0; length=4; slot=8}},
+        @{name='pix_shader_debug_snapshot'; arguments=@{workspaceId='A'*64; action='apply'}},
         @{name='pix_inspect_frame_render_stage'; arguments=@{flowId='0'*32; queue=1}},
         @{name='pix_validate_frame_render_flow'; arguments=@{flowId='0'*32; proposal='arbitrary text'}},
         @{name='pix_render_frame_render_flow_diagram'; arguments=@{kind='png'; view='preview'}},

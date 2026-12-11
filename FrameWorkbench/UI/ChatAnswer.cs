@@ -389,6 +389,11 @@ internal sealed partial class ChatPanel
             try { await pix.OpenShader(target, resource, stage, lifetime.Token); }
             catch (Exception e) { if (!closing) status.Text = e.Message; }
         }));
+        refs.Children.Add(Chip("打开着色器工作区", $"编辑或分析 {stage} · Global ID {target.Event}", async () =>
+        {
+            try { await pix.OpenShaderWorkspaceReference(target, resource, stage, lifetime.Token); }
+            catch (Exception e) { if (!closing) status.Text = e.Message; }
+        }));
     }
 
     private static bool KnownEvent(ChatTurn t, uint id)

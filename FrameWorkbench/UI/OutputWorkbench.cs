@@ -75,6 +75,8 @@ internal sealed partial class OutputWorkbench
     {
         this.view = view;
         Navigation = new EventNavigation(view.Document);
+        ShaderWorkspacePanel = new ShaderWorkbenchPanel(Navigation);
+        Navigation.ShaderWorkspaceSelected += _ => ShowShaderWorkspace();
         Navigation.OpenFlowRequested += ShowFrameFlowAndConfirm;
         Navigation.ShareFlowEvidenceRequested += (diagram, stage, texture) =>
         {
@@ -118,6 +120,11 @@ internal sealed partial class OutputWorkbench
         buttons.Children.Add(start);
         buttons.Children.Add(MakeButton("AI 对话", "打开当前捕获的 AI 对话面板", ShowChat));
         buttons.Children.Add(MakeButton("帧渲染流程图", "查看整帧阶段、回放纹理和资源交接", ShowFrameFlow));
+        buttons.Children.Add(MakeButton("着色器工作区", "打开选中事件的 Shader", () =>
+        {
+            ShowShaderWorkspace();
+            ShaderWorkspacePanel.OpenCurrent(current?.ReferencePoint.EngineSlot.Stage.Type.ToString().Replace("PIX_PIPELINE_STAGE_", "", StringComparison.Ordinal));
+        }));
         Navigation.StartFlowReplay = () =>
         {
             if (IsReplayDeviceOccupied() || !GpuCaptureCommands.StartAnalysisCommand.CanExecute(false, view)) return false;
@@ -796,6 +803,8 @@ internal sealed partial class OutputWorkbench
         if (flowDocuments != null) flowDocuments.ActiveDocumentChanged -= OnFlowDocumentChanged;
         chatWindow?.Close();
         chat?.Close();
+        shaderWorkspaceWindow?.Close();
+        ShaderWorkspacePanel.Close();
         timer.Stop();
         Navigation.Close();
         Browser.CancelPreview();

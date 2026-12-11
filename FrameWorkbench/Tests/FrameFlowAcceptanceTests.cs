@@ -15,17 +15,22 @@ internal static class AcceptanceTestRunner
     [STAThread]
     public static void Main(string[] args)
     {
-        var pix = Path.GetFullPath(args.Single());
+        var pix = Path.GetFullPath(args[0]);
         AssemblyLoadContext.Default.Resolving += (_, name) =>
         {
             var file = Path.Combine(pix, name.Name + ".dll");
             return File.Exists(file) ? AssemblyLoadContext.Default.LoadFromAssemblyPath(file) : null;
         };
-        Run();
+        Run(args[1..]);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void Run() => EventNavigation.TestFlowAcceptance();
+    private static void Run(string[] shaderFixture)
+    {
+        EventNavigation.TestFlowAcceptance();
+        ShaderWorkspaceTests.Run().GetAwaiter().GetResult();
+        if (shaderFixture.Length > 0) ShaderWorkspaceTests.Replay(shaderFixture).GetAwaiter().GetResult();
+    }
 }
 
 // Included only in the isolated acceptance build.

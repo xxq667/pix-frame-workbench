@@ -1,5 +1,6 @@
 <Project>
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)FrameFlowAcceptanceTests.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ShaderWorkspaceTests.cs" />
   </ItemGroup>
 </Project>

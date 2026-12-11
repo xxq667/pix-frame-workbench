@@ -1,0 +1,7 @@
+LIBRARY pix12
+EXPORTS
+    D3D12CreateDevice=PxCreateDevice @101
+    D3D12GetDebugInterface=PxGetDebugInterface @102
+    D3D12GetInterface=PxGetInterface
+    D3D12CreateVersionedRootSignatureDeserializer=PxDeserialize
+    D3D12SerializeVersionedRootSignature=PxSerialize

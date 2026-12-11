@@ -16,14 +16,15 @@ internal static class PixDxilCompiler
     };
 
     internal static async Task<(byte[]? Bytecode, string Diagnostics, string CompilerVersion)> Compile(
-        byte[] original, CompileOptions captured, string source, CancellationToken token)
+        byte[] original, CompileOptions captured, string source, CancellationToken token, string? recoveredEntry = null)
     {
         string? profile = PixDxbcCompiler.CapturedProfile(original);
-        string? entry = captured.HlslEntry;
+        string? entry = recoveredEntry ?? captured.HlslEntry;
         if (profile == null || !Regex.IsMatch(profile, @"\A(?:ps|vs|gs|hs|ds|cs|ms|as)_6_[0-9]+\z") ||
-            !string.Equals(profile, captured.HlslTarget, StringComparison.OrdinalIgnoreCase) ||
+            (!string.IsNullOrWhiteSpace(captured.HlslTarget) && !string.Equals(profile, captured.HlslTarget, StringComparison.OrdinalIgnoreCase)) ||
+            (recoveredEntry == null && string.IsNullOrWhiteSpace(captured.HlslTarget)) ||
             string.IsNullOrWhiteSpace(entry) || !Regex.IsMatch(entry, @"\A[A-Za-z_][A-Za-z0-9_]{0,127}\z") ||
-            captured.RecompileFromIL || captured.ViaDxil)
+            (recoveredEntry == null && (captured.RecompileFromIL || captured.ViaDxil)))
             throw new ArgumentException("DXC 候选需要实际捕获的 SM6 阶段、入口和目标参数。");
 
         string normalized = Regex.Replace(source, @"\\\r?\n", "");
@@ -121,7 +122,7 @@ internal static class PixDxilCompiler
         }
     }
 
-    private static string FindDxc()
+    internal static string FindDxc()
     {
         string kits = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Windows Kits", "10", "bin");
         if (Directory.Exists(kits))

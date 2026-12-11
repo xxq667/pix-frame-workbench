@@ -644,6 +644,7 @@ internal sealed partial class EventNavigation
     public void Close()
     {
         closed = true;
+        CloseShaderWorkspaces();
         InvalidateFlowRequests();
         flowRequests.Dispose();
         flowLifetime.Cancel();

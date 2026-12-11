@@ -11,6 +11,7 @@ internal sealed class PixShaderWatch : IDisposable
     private readonly CancellationTokenSource stop = new();
     private readonly Func<string, CancellationToken, Task> compile;
     private readonly Action<string> failure;
+    private readonly int maximumChars;
     private string lastHash;
     private bool busy;
     private bool pending;
@@ -21,18 +22,19 @@ internal sealed class PixShaderWatch : IDisposable
 
     internal PixShaderWatch(PixExportReceipt draft, byte[] seed, Dispatcher dispatcher,
         Func<string, CancellationToken, Task> compile, Action<string> failure)
+        : this(draft.JobId, LegacyPath(draft, seed), seed, 16_000, dispatcher, compile, failure) { }
+
+    internal PixShaderWatch(string id, string path, byte[] seed, int maximumChars, Dispatcher dispatcher,
+        Func<string, CancellationToken, Task> compile, Action<string> failure)
     {
-        if (draft.Kind != "shader-draft" || ChatStore.Hash(seed) != draft.Sha256)
-            throw new InvalidDataException("Shader 监视需要经过核验的草稿。");
-        Job = draft.JobId;
-        _ = PixExportStore.Folder(Job); // Validate the ID before using it as a directory name.
+        Job = id;
         this.compile = compile;
         this.failure = failure;
-        lastHash = draft.Sha256;
-        string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "PixFrameWorkbench", "ShaderDrafts", Job);
+        this.maximumChars = maximumChars;
+        lastHash = ChatStore.Hash(seed);
+        string folder = Path.GetDirectoryName(path)!;
         Directory.CreateDirectory(folder);
-        FilePath = Path.Combine(folder, "shader.hlsl");
+        FilePath = path;
         if (!File.Exists(FilePath))
             File.WriteAllBytes(FilePath, seed);
         debounce = new DispatcherTimer(DispatcherPriority.Background, dispatcher) { Interval = TimeSpan.FromMilliseconds(450) };
@@ -49,6 +51,15 @@ internal sealed class PixShaderWatch : IDisposable
         debounce.Start();
 
         void Changed(object context, FileSystemEventArgs args) => _ = dispatcher.InvokeAsync(Restart);
+    }
+
+    private static string LegacyPath(PixExportReceipt draft, byte[] seed)
+    {
+        if (draft.Kind != "shader-draft" || ChatStore.Hash(seed) != draft.Sha256)
+            throw new InvalidDataException("Shader 监视需要经过核验的草稿。");
+        _ = PixExportStore.Folder(draft.JobId);
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "PixFrameWorkbench", "ShaderDrafts", draft.JobId, "shader.hlsl");
     }
 
     private void Restart()
@@ -68,13 +79,13 @@ internal sealed class PixShaderWatch : IDisposable
         var token = stop.Token;
         try
         {
-            if (new FileInfo(FilePath).Length > 16_000 * 4)
+            if (new FileInfo(FilePath).Length > maximumChars * 4)
                 throw new IOException("保存的 HLSL 超过监视编译的输入上限。");
             byte[] bytes = await File.ReadAllBytesAsync(FilePath, token);
             string hash = ChatStore.Hash(bytes);
             if (hash == lastHash) return;
             string source = new UTF8Encoding(false, true).GetString(bytes).TrimStart('\uFEFF');
-            if (source.Length > 16_000)
+            if (source.Length > maximumChars)
                 throw new IOException("保存的 HLSL 超过监视编译的输入上限。");
             await compile(source, token);
             lastHash = hash;
