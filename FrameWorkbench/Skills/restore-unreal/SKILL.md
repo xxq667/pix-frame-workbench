@@ -1,9 +1,12 @@
 ---
 name: restore-unreal
 description: 将 PIX D3D12 捕获中的指定效果还原为 UE 5.6 或 5.8 的可编辑资产、关卡和渲染输出。
+metadata: {"pix":{"schema":1,"version":"1.1.0","title":"UE 画面还原","include":["UE 画面还原","提交 UE 还原","编辑 UE 关卡","写入 Unreal","自动还原到 UE"],"exclude":["只读取证","研究包","实验建议","不要修改 UE"],"requires":[],"recommends":["project-assets"],"conflicts":[],"risk":"project-write","defaultReferences":[]}}
 ---
 
 # UE 画面还原
+
+仅供明确要求使用 PIX 完整模式操作工程的任务。RE9 研究默认把证据、待验证参数与单变量实验交给桌面 Codex。不要因提到 UE 版本或实验设计就执行操作。
 
 1. 用 `pix_get_project` 和 `pix_inspect_unreal_project` 确认用户在 PIX 设置中选择的 Unreal 工程。需要探测运行时能力时提交 `mode=probe`，用 `pix_get_unreal_job` 读取结果。
 2. 从选定效果追踪对应的 Draw、Shader、绑定和输出。使用 `pix_get_pipeline_state` 查看 Root Signature，使用 `pix_find_event_bindings` 反查 Draw 或 Dispatch。用 `pix_list_queue_sync` 对照不同队列的 Signal 和 Wait，比较同一个 fence 对象及其值。队列中的行顺序只描述本队列。

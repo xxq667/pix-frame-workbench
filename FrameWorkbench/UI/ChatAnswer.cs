@@ -148,8 +148,36 @@ internal sealed partial class ChatPanel
             Guard(() => Clipboard.SetText(tb.Selection.IsEmpty ? source : tb.Selection.Text))));
         var quote = MenuAction("将选中文字加入下一条消息", () =>
             Guard(() => AddFile("引用回复.txt", Encoding.UTF8.GetBytes(tb.Selection.Text), "text/plain")));
-        menu.Opened += (_, _) => quote.IsEnabled = !tb.Selection.IsEmpty;
         menu.Items.Add(quote);
+        var study = new MenuItem { Header = "选中文字加入专题笔记" };
+        menu.Opened += (_, _) =>
+        {
+            quote.IsEnabled = study.IsEnabled = !tb.Selection.IsEmpty;
+            study.Items.Clear();
+            study.Items.Add(new MenuItem { Header = "正在读取…", IsEnabled = false });
+        };
+        study.SubmenuOpened += async (_, e) =>
+        {
+            if (e.OriginalSource != study || tb.Selection.IsEmpty) return;
+            try
+            {
+                var nav = pix.Navigation;
+                string text = tb.Selection.Text.Trim();
+                var book = await nav.StudyAsync(lifetime.Token);
+                if (!study.IsSubmenuOpen || !nav.CurrentStudy(book)) return;
+                study.Items.Clear();
+                foreach (var topic in book.Data.Topics)
+                    study.Items.Add(MenuAction(topic.Name, () => Guard(() =>
+                    {
+                        if (!nav.CurrentStudy(book)) return;
+                        nav.Flow.AddStudyCandidate(book, topic.Name, text);
+                        status.Text = $"已加入「{topic.Name}」笔记 · 待核实";
+                    })));
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { status.Text = ex.Message; }
+        };
+        menu.Items.Add(study);
         tb.ContextMenu = menu;
         return tb;
     }
@@ -335,7 +363,7 @@ internal sealed partial class ChatPanel
     {
         foreach (
             var m in Regex
-                .Matches(t.Answer, @"(?:Global\s*ID|事件)\s*#?\s*(\d+)")
+                .Matches(t.Answer, @"(?:Global\s*ID|\bGID|事件)\s*#?\s*(\d+)")
                 .Cast<Match>()
                 .DistinctBy(m => m.Groups[1].Value)
                 .Take(24)
@@ -398,7 +426,7 @@ internal sealed partial class ChatPanel
 
     private static bool KnownEvent(ChatTurn t, uint id)
     {
-        if (id == t.Target.Event || id == t.Target.TreeEvent || t.Proofs.ContainsKey(id))
+        if (id == t.Target.Event || id == t.Target.TreeEvent || t.Proofs.ContainsKey(id) || t.ProvenEvents.Contains(id))
             return true;
         return ParseObject(t.Evidence)?["resourceHistory"] is JsonArray uses
             && uses.OfType<JsonObject>().Any(use => use["global"] is JsonValue value

@@ -134,6 +134,7 @@ internal sealed partial class EventNavigation
     internal void FlowDocumentActivated()
     {
         FlowDocumentActive = true;
+        flow?.ResumeTopics();
         flow?.QueueViewportUpdate();
     }
 
@@ -330,9 +331,14 @@ internal sealed partial class OutputWorkbench
     private void OnFlowDocumentChanged(object? sender, ActiveDocumentChangedEventArgs change)
     {
         if (closed) return;
-        if (OwnsChatDocument(change.NewDocument)) Navigation.FlowDocumentActivated();
+        if (OwnsChatDocument(change.NewDocument))
+        {
+            Navigation.FlowDocumentActivated();
+            inspector?.Resume();
+        }
         else if (OwnsChatDocument(change.OldDocument))
         {
+            inspector?.Pause();
             Navigation.FlowDocumentDeactivated();
             Browser.CancelPreview();
         }
@@ -358,8 +364,10 @@ internal sealed partial class OutputWorkbench
 
     private bool ActivatePane(string title)
     {
-        // The selected Flow tab may have unloaded the Output view. Its dock is still reachable from Flow.
-        foreach (var start in new DependencyObject[] { view, Navigation.Flow.View })
+        // Switching to a tab can unload both Output and Flow. Use the other panes
+        // of this capture to reach the same dock before opening another window.
+        foreach (var start in new DependencyObject[] { view, Navigation.Flow.View, ShaderWorkspacePanel,
+            Browser.View, Navigation.EventView, Navigation.TimelineView })
             for (DependencyObject? parent = start; parent != null; parent = VisualTreeHelper.GetParent(parent))
                 if (parent is Microsoft.PIX.Docking.PixDockingManager dock && dock.ContentElements.FirstOrDefault(p =>
                         p.Title == title || p.Content is PixViewFrame frame && frame.ViewSource?.Title == title) is { } pane)

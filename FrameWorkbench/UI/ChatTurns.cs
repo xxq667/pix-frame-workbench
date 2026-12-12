@@ -32,7 +32,13 @@ internal sealed partial class ChatPanel
         {
             Target = thread.Files.LastOrDefault(f => f.Target != null)?.Target ?? pix.Snapshot(store.Identity),
         };
+        if (replacing)
+        {
+            turn.Proofs.Clear();
+            turn.ProvenEvents.Clear();
+        }
         turn.Question = question;
+        turn.Profile = ResearchHost.Profile(store.CapturePath, thread.ToolProfile);
         turn.FrameFlowRetryFrom = null;
         turn.FrameFlowAttempt = false;
         turn.Model = model.Id;
@@ -261,6 +267,7 @@ internal sealed partial class ChatPanel
                 if (before.FirstOrDefault() is { Key: not null } first) watch.Start(first.Key, first.Value);
                 await using var bridge = new PixChatToolPipe(Dispatcher, async (call, token) =>
                 {
+                    PixMcpProtocol.Validate(call, turn.Profile);
                     string? shaderJob = call["name"]?.ToString() == "pix_get_shader_workspace_job" ? call["arguments"]?["jobId"]?.ToString() : null;
                     bool ShaderJobScope() => shaderJob != null && store != null && pix.ChatDocumentActive &&
                         string.Equals(store.CapturePath, pix.CapturePath, StringComparison.OrdinalIgnoreCase) &&
@@ -282,7 +289,7 @@ internal sealed partial class ChatPanel
                     };
                     if (progress.FrameFlow) pix.Navigation.CheckEvidenceAttempt(turn, watch, call);
                     callActive = true;
-                    long started = progress.ToolStarted(stage, prepare);
+                    long started = progress.ToolStarted(stage, prepare, PixMcpProtocol.HostTimeout(call));
                     Activity("PIX MCP · " + name);
                     renderPending = true;
                     byte[]? png = null;
@@ -689,6 +696,12 @@ internal sealed partial class ChatPanel
             s.StartsWith("PIX MCP · pix_validate_frame_render_flow", StringComparison.Ordinal));
         var target = previous.Target;
         bool continueUnreal = ChatUnrealCheckpoint.CanContinue(previous);
+        var profile = ResearchHost.Profile(store.CapturePath, thread.ToolProfile);
+        if (continueUnreal && profile is PixProfile.Research or PixProfile.Frame)
+        {
+            status.Text = "继续已有 UE 作业需要先在对话设置中选择完整模式。";
+            return;
+        }
         if (continueUnreal && (previous.ProjectId == null || store.Project?.Id != previous.ProjectId ||
             !pix.ChatCurrent(store.CapturePath, target)))
         {
@@ -709,6 +722,7 @@ internal sealed partial class ChatPanel
         thread.Turns.Add(new ChatTurn
         {
             Question = previous.Question,
+            Profile = profile,
             Target = target,
             Files = previous.Files.ToList(),
             Model = model.Id,

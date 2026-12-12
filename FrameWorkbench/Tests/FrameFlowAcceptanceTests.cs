@@ -28,6 +28,7 @@ internal static class AcceptanceTestRunner
     private static void Run(string[] shaderFixture)
     {
         EventNavigation.TestFlowAcceptance();
+        RenderStudyTests.Run();
         ShaderWorkspaceTests.Run().GetAwaiter().GetResult();
         if (shaderFixture.Length > 0) ShaderWorkspaceTests.Replay(shaderFixture).GetAwaiter().GetResult();
     }

@@ -21,6 +21,26 @@ internal sealed class TextureBrowser
     private readonly TabControl groups = new() { BorderThickness = new Thickness(0) };
     private readonly TabItem output = new() { Header = "输出" };
     private readonly TabItem input = new() { Header = "输入" };
+    private readonly TabItem analysis = new() { Header = "通道分析", Visibility = Visibility.Collapsed };
+    internal Border ChannelHost { get; } = new();
+    internal Action<ContextMenu, Func<PipelineItem?>>? ExtendTextureMenu { get; set; }
+    private TabItem? previousTab;
+
+    internal void ShowChannels(bool show)
+    {
+        if (show)
+        {
+            if (groups.SelectedItem != analysis) previousTab = groups.SelectedItem as TabItem;
+            analysis.Visibility = Visibility.Visible;
+            groups.SelectedItem = analysis;
+            CancelPreview();
+        }
+        else
+        {
+            if (groups.SelectedItem == analysis) groups.SelectedItem = previousTab ?? output;
+            analysis.Visibility = Visibility.Collapsed;
+        }
+    }
     private readonly DockPanel body = new();
     private readonly TextBlock empty = new() { Margin = new Thickness(9), TextWrapping = TextWrapping.Wrap };
     private readonly Dictionary<PreviewKey, ImageSource?> cache = new();
@@ -109,6 +129,8 @@ internal sealed class TextureBrowser
         View.Children.Add(groups);
         groups.Items.Add(output);
         groups.Items.Add(input);
+        analysis.Content = ChannelHost;
+        groups.Items.Add(analysis);
         groups.SelectedItem = output;
         groups.SelectionChanged += (_, args) =>
         {
@@ -217,6 +239,7 @@ internal sealed class TextureBrowser
 
     private void Rebuild()
     {
+        if (groups.SelectedItem == analysis) { CancelPreview(); return; }
         var showInputs = groups.SelectedItem == input;
         rebuilding = true;
         try
@@ -297,6 +320,8 @@ internal sealed class TextureBrowser
             };
             menu.Items.Add(command);
         }
+        if (texture && item.Resource != null)
+            ExtendTextureMenu?.Invoke(menu, () => !entriesDirty && ReferenceEquals(container.Entry, entry) && IsCurrent(entry) ? item : null);
         container.ContextMenu = menu;
         if (cache.TryGetValue(entry.Key, out var cached))
             Paint(card, cached);

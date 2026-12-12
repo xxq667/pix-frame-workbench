@@ -166,6 +166,8 @@ internal sealed partial class OutputWorkbench
 
     internal ChatTarget Snapshot(string identity)
     {
+        if (inspector is { Opened: true, ActiveBinding: not null, Current: { } study } && inspector.View.IsVisible)
+            return StudyTarget(identity, study, inspector.LockedSample);
         uint? id = CanvasEvent == uint.MaxValue ? null : CanvasEvent;
         var e = Navigation.ChatEvent(CanvasEvent);
         var tv =
@@ -212,15 +214,26 @@ internal sealed partial class OutputWorkbench
 
     internal byte[] SnapshotImage(ChatTarget target)
     {
-        if (
-            target.Texture == null
-            || target != Snapshot(target.Capture)
-            || ActiveViewer.CurrentViewer is not TextureViewerCtrl ctrl
-            || ctrl.TextureViewer.RenderTarget is not ImageSource image
-        )
+        if (target.Texture == null || target != Snapshot(target.Capture))
             throw new InvalidOperationException("请先选择已完成回放的纹理。");
-        int w = Math.Max(1, ctrl.TextureViewer.SelectedImageDesc.width),
+        ImageSource image;
+        int w, h;
+        if (inspector?.Opened == true && inspector.View.IsVisible)
+        {
+            if (inspector.DecodedImage is not { } decoded)
+                throw new InvalidOperationException("请先选择已完成解码的纹理。");
+            image = decoded;
+            w = decoded.PixelWidth;
+            h = decoded.PixelHeight;
+        }
+        else
+        {
+            if (ActiveViewer.CurrentViewer is not TextureViewerCtrl ctrl || ctrl.TextureViewer.RenderTarget is not ImageSource native)
+                throw new InvalidOperationException("请先选择已完成回放的纹理。");
+            image = native;
+            w = Math.Max(1, ctrl.TextureViewer.SelectedImageDesc.width);
             h = Math.Max(1, ctrl.TextureViewer.SelectedImageDesc.height);
+        }
         double scale = Math.Min(1, 1536d / Math.Max(w, h));
         w = Math.Max(1, (int)(w * scale));
         h = Math.Max(1, (int)(h * scale));
@@ -239,6 +252,7 @@ internal sealed partial class OutputWorkbench
             || !MatchesChatMod(target)
         )
             throw new InvalidOperationException("捕获的回放版本已变化，无法打开此引用。");
+        HideStudy();
         Navigation.ChatNavigate(id);
         if (!texture || target.Texture == null)
             return;

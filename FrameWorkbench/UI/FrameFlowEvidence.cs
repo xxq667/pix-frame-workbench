@@ -345,10 +345,13 @@ internal sealed partial class EventNavigation
         return rows.ToArray();
     }
 
-    private static bool HasFenceOrder(FenceRow[] rows, (uint Queue, int Index) from, (uint Queue, int Index) to)
+    private static bool HasFenceOrder(FenceRow[] rows, (uint Queue, int Index) from, (uint Queue, int Index) to) =>
+        FenceProof(rows, from, to) != null;
+
+    private static object? FenceProof(FenceRow[] rows, (uint Queue, int Index) from, (uint Queue, int Index) to)
     {
         // A wait may already be satisfied by the initial value or a different signal. Accept only a unique satisfying producer.
-        if (rows.Any(r => r.Fence == null && r.Kind.StartsWith("Signal", StringComparison.Ordinal))) return false;
+        if (rows.Any(r => r.Fence == null && r.Kind.StartsWith("Signal", StringComparison.Ordinal))) return null;
         foreach (var wait in rows.Where(w => w.Kind == "Wait" && w.Queue == to.Queue && w.Index < to.Index && w.Fence.HasValue && w.Value.HasValue))
         {
             if (!rows.Any(r => r.Fence == wait.Fence && r.Kind.StartsWith("CreateFence", StringComparison.Ordinal) &&
@@ -356,8 +359,9 @@ internal sealed partial class EventNavigation
             var signals = rows.Where(s => s.Fence == wait.Fence && s.Kind.StartsWith("Signal", StringComparison.Ordinal) &&
                 (s.Value == null || s.Value >= wait.Value)).Take(2).ToArray();
             if (signals.Length == 1 && signals[0].Queue == from.Queue && signals[0].Index > from.Index && signals[0].Value.HasValue)
-                return true;
+                return new { fenceId = wait.Fence.ToString(), signalQueue = from.Queue, signalIndex = signals[0].Index,
+                    signalValue = signals[0].Value.ToString(), waitQueue = to.Queue, waitIndex = wait.Index, waitValue = wait.Value.ToString() };
         }
-        return false;
+        return null;
     }
 }

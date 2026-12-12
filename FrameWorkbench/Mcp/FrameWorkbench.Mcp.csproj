@@ -5,4 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="ResearchTools.json" LogicalName="PixResearch/ResearchTools.json" />
+  </ItemGroup>
 </Project>

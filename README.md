@@ -4,6 +4,8 @@
 
 [English quick start](README.en.md) · [工作台操作说明](FrameWorkbench/Usage.zh-CN.md)
 
+本地源码版支持手动分析渲染效果。用[通道分析](FrameWorkbench/Usage.zh-CN.md#gbuffer-解码与通道分析)查看同一绘制的多个输出、锁定像素、解码法线、提取位域并统计选区。右键把事件或通道加入[效果专题](FrameWorkbench/Usage.zh-CN.md#效果专题)，按需整理皮肤、头发、阴影、AO 和 Bloom 的证据及 UE 实验。没有 AI 或整帧图也可使用手动流程。
+
 在内置 AI 对话中发送「绘制整帧渲染流程图」。工作台核对当前捕获的原生事件、资源和回放图，再在 PIX 标签中发布。打开捕获时默认显示输出画面。
 
 「AI 对话」使用本机 Codex 的 ChatGPT 订阅。工作台内置 PIX Skill 和 MCP，可查询事件、管线、资源历史和 Shader，在 RT 上取图、标注、读取像素并跳回捕获证据。资源和 Shader 候选可保存到工作台管理的作业目录。工具对应关系见 [RenderDocBread 迁移对照](FrameWorkbench/RenderDocBread-Migration.zh-CN.md)。

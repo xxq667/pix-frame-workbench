@@ -2,6 +2,8 @@
 
 A D3D12 frame-debugging workspace for graphics programmers and technical artists. It adds a Pass and resource timeline, a compact event browser, and a texture-first layout to Microsoft PIX **2611.19 x64**.
 
+In the source build, **Channel Analysis** (通道分析) lets you inspect native texels across render targets, decode normals, extract packed fields and compare regions. **Effect Topics** (效果专题) groups selected draws, dispatches, textures and channel observations alongside notes for Unreal Engine experiments. Both features work without AI. See the [Chinese usage guide](FrameWorkbench/Usage.zh-CN.md#gbuffer-解码与通道分析).
+
 AI Chat uses the ChatGPT subscription signed in to your local Codex installation. It includes PIX Skills and an MCP server for capture events, pipeline bindings, resource history, shader inspection, texture and pixel evidence, and managed exports.
 
 [简体中文](README.md)

@@ -111,6 +111,7 @@ internal sealed partial class EventNavigation
         var names = new GridViewColumn { Header = "名称", Width = 200, CellTemplate = BuildNameTemplate() };
         columns.Columns.Add(names);
         events.View = columns;
+        AttachStudyMenu();
         events.SizeChanged += (_, _) => names.Width = Math.Max(95, events.ActualWidth - 116);
         events.SelectionChanged += (_, _) =>
         {
@@ -275,9 +276,10 @@ internal sealed partial class EventNavigation
         }, DispatcherPriority.Background);
     }
 
-    public void SetResource(PipelineItem? item)
+    public void SetResource(PipelineItem? item, PassFact? study = null)
     {
-        Resource? resource = item?.Resource is { } native ? new(native.EngineId, TextureBrowser.Name(item)) : null;
+        Resource? resource = study != null ? new(study.Resource, $"{study.ResourceName} · {study.Binding.Slot} · GID {study.Global}") :
+            item?.Resource is { } native ? new(native.EngineId, TextureBrowser.Name(item)) : null;
         if (resource == canvas) return;
         canvas = resource;
         lockTrack.IsEnabled = locked.HasValue || canvas.HasValue;
@@ -306,6 +308,7 @@ internal sealed partial class EventNavigation
             analysis = document.IsAnalysisRunning;
             modification = currentModification;
             modificationId = currentModificationId;
+            ClearStudyReplay(modChanged);
             flow?.ReplayChanged();
             history.Clear();
             historyRequest?.Cancel();
@@ -644,6 +647,7 @@ internal sealed partial class EventNavigation
     public void Close()
     {
         closed = true;
+        ClearStudyReplay(true);
         CloseShaderWorkspaces();
         InvalidateFlowRequests();
         flowRequests.Dispose();

@@ -5,6 +5,8 @@ using System.Text.RegularExpressions;
 
 namespace FrameWorkbench;
 
+internal enum PixProfile { Legacy, Research, Frame, Full, Live }
+
 internal enum PixTool
 {
     GetContext, ListEvents, GetFrameOutline, GetEvent, GetResourceHistory, GetShader,
@@ -17,6 +19,8 @@ internal enum PixTool
     InspectUnrealLevelMaterials, CopyUnrealLevelMaterials, CompareUnrealRender, RunUnrealPython, QueryUnrealEditor, EditUnrealEditor,
     OpenFrameRenderFlow, PrepareFrameRenderFlow, GetFrameRenderFlow, InspectFrameRenderStage,
     ValidateFrameRenderFlow, PublishFrameRenderFlow, RenderFrameRenderFlowDiagram,
+    SearchSkills, DescribeSkill, ActivateSkills, ListCaptures, FrameSummary, FindShaderMatches, SearchKnowledge, ReadKnowledge,
+    GetRenderStudy, TraceShaderValue, TraceResourceChain, MeasureTextureRegions,
     OpenShaderWorkspace, GetShaderWorkspace, RecoverShaderWorkspace, WriteShaderWorkspace, PublishShaderWorkspaceReview,
     ApplyShaderCandidate, RestoreShaderReplay, GetShaderWorkspaceJob, SetShaderWorkspaceWatch, ShaderRtPreview, ShaderDebugSnapshot,
 }
@@ -27,6 +31,33 @@ internal static class PixMcpProtocol
     internal const string PipePrefix = "PixFrameWorkbench.Chat.";
     internal const string Executable = "FrameWorkbench.Mcp.exe";
     internal const int MaximumCallChars = 128 * 1024;
+    internal const int CodexTimeoutSeconds = 210;
+
+    internal static int HostTimeout(JsonObject call) => IsFlowCall(call) || call["name"]?.ToString() is
+        "pix_open_frame_render_flow" or "pix_inspect_frame_render_stage" ? 180 :
+        call["name"]?.ToString() is "pix_open_shader_workspace" or "pix_get_shader" or "pix_get_shader_metadata"
+        or "pix_get_pixel_history" or "pix_export_resource" or "pix_get_texture_evidence"
+        or "pix_get_constant_buffer" or "pix_trace_shader_value" or "pix_measure_texture_regions"
+        or "pix_trace_resource_chain" or "pix_get_render_study" or "pix_get_resource_history" ? 90 : 40;
+    internal static int ClientTimeout(JsonObject call) => HostTimeout(call) + 10;
+
+    internal static bool Allowed(PixTool tool, PixProfile profile)
+    {
+        if (profile == PixProfile.Full) return true;
+        if (profile == PixProfile.Legacy) return tool is < PixTool.SearchSkills or > PixTool.MeasureTextureRegions;
+        if (tool is PixTool.GetContext or PixTool.ListEvents or PixTool.GetFrameOutline or PixTool.GetEvent
+            or PixTool.GetPipelineState or PixTool.GetResourceHistory or PixTool.GetShader or PixTool.GetShaderMetadata
+            or PixTool.GetPixel or PixTool.GetBufferData or PixTool.GetConstantBuffer or PixTool.GetPixelHistory
+            or PixTool.FindEventBindings or PixTool.ListQueueSync or PixTool.GetRenderStudy or PixTool.TraceShaderValue
+            or PixTool.TraceResourceChain or PixTool.MeasureTextureRegions)
+            return true;
+        if (profile == PixProfile.Live) return false;
+        return tool is PixTool.ListSkills or PixTool.LoadSkill or PixTool.ListCapabilities or PixTool.GetTextureEvidence
+            or PixTool.ExportResource or PixTool.GetExportStatus or PixTool.GetMeshInput or PixTool.GetEventTiming
+            or PixTool.GetDebugMessages or PixTool.ListGpuCounters or PixTool.GetEventCounter
+            or >= PixTool.SearchSkills and <= PixTool.ReadKnowledge ||
+            profile == PixProfile.Frame && tool is >= PixTool.OpenFrameRenderFlow and <= PixTool.RenderFrameRenderFlowDiagram;
+    }
 
     internal static bool IsFlowCall(JsonObject call) => call["arguments"]?["flowId"] != null || call["arguments"]?["findingKey"] != null ||
         call["name"]?.ToString().Contains("frame_render_flow", StringComparison.Ordinal) == true;
@@ -37,7 +68,27 @@ internal static class PixMcpProtocol
     private static readonly Dictionary<string, JsonObject> Schemas = Definitions["tools"]!.AsArray().OfType<JsonObject>()
         .ToDictionary(tool => tool["name"]!.GetValue<string>(), tool => tool["inputSchema"]!.AsObject(), StringComparer.Ordinal);
 
-    internal static JsonObject ToolList() => (JsonObject)Definitions.DeepClone();
+    internal static JsonObject ToolList(PixProfile profile = PixProfile.Full)
+    {
+        var result = (JsonObject)Definitions.DeepClone();
+        var tools = result["tools"]!.AsArray();
+        for (int i = tools.Count - 1; i >= 0; i--)
+        {
+            var item = tools[i]!;
+            if (!Allowed(ToolNames[item["name"]!.ToString()], profile))
+            {
+                tools.RemoveAt(i);
+                continue;
+            }
+            if (profile is PixProfile.Research or PixProfile.Live)
+            {
+                var props = item["inputSchema"]!["properties"]!.AsObject();
+                props.Remove("flowId");
+                props.Remove("findingKey");
+            }
+        }
+        return result;
+    }
 
     private static JsonObject ReadDefinitions()
     {
@@ -105,12 +156,16 @@ internal static class PixMcpProtocol
           {"name":"pix_copy_unreal_level_materials","description":"Preview or queue a copy of a saved UE level and explicitly selected Material, MaterialInstanceConstant and SubsurfaceProfile packages. Copies into a new /Game package path and rebinds matching mesh slots, parents and profiles on the copies. Other assets are shared. Use mode=preview to review the plan, and mode=apply only when the user requests the write. Poll pix_get_unreal_job with the returned ID. Do not retry an unconfirmed write before checking the destination.","inputSchema":{"type":"object","properties":{"projectId":{"type":"string","pattern":"^[A-F0-9]{64}$"},"level":{"type":"string","pattern":"^/Game/(?:[\\p{L}\\p{N}_]+/)*[\\p{L}\\p{N}_]+$","maxLength":220},"destinationLevel":{"type":"string","pattern":"^/Game/(?:[\\p{L}\\p{N}_]+/)+[\\p{L}\\p{N}_]+$","maxLength":220},"assets":{"type":"array","minItems":1,"maxItems":16,"items":{"type":"string","pattern":"^/Game/(?:[\\p{L}\\p{N}_]+/)*[\\p{L}\\p{N}_]+$","maxLength":220}},"mode":{"type":"string","enum":["preview","apply"]}},"required":["projectId","level","destinationLevel","assets","mode"],"additionalProperties":false}},
           {"name":"pix_get_unreal_recipe","description":"Get the recipe schema for editable UE restoration from a verified PIX capture bundle.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
           {"name":"pix_submit_unreal_restoration","description":"When requested, queue an editable Unreal restoration from a PIX bundle in the selected project. Read pix_get_unreal_recipe first.","inputSchema":{"type":"object","properties":{"projectId":{"type":"string","pattern":"^[A-F0-9]{64}$"},"bundleId":{"type":"string","pattern":"^[A-F0-9]{64}$"},"recipe":{"type":"object"}},"required":["projectId","bundleId","recipe"],"additionalProperties":false}},
-          {"name":"pix_compare_unreal_render","description":"Queue an offscreen render from a saved UE level and camera and compare pixels against a verified native texture export from the current PIX replay. Select a matching stage: display-srgb uses an SDR native PNG, scene-linear or final-linear uses RGBA16F, RGBA32F or R11G11B10_FLOAT DDS. Supply the reference's stage, view, color and temporal alignment in referenceContext. Optional region is [x,y,width,height] in full-resolution pixels. PIX waits for submitted jobs and resumes the task with the receipt.","inputSchema":{"type":"object","properties":{"projectId":{"type":"string","pattern":"^[A-F0-9]{64}$"},"referenceExportId":{"type":"string","pattern":"^[A-F0-9]{64}$"},"level":{"type":"string","pattern":"^/Game/(?:[\\p{L}\\p{N}_]+/)*[\\p{L}\\p{N}_]+$","maxLength":220},"camera":{"type":"string","maxLength":240,"description":"Exact camera actor name, label or path. May be omitted when the level has exactly one camera."},"stage":{"type":"string","enum":["display-srgb","scene-linear","final-linear"]},"referenceContext":{"type":"string","maxLength":600,"description":"Record the reference pass, matching camera/framing, RGB color space/display transform and temporal state. Mention any unverified alignment; comparison measures differences without declaring equivalence."},"region":{"type":"array","minItems":4,"maxItems":4,"items":{"type":"integer","minimum":0,"maximum":8192}},"exposureBiasTenths":{"type":"integer","minimum":-160,"maximum":160},"warmupCaptures":{"type":"integer","minimum":0,"maximum":16}},"required":["projectId","referenceExportId","level","stage","referenceContext"],"additionalProperties":false}},
+          {"name":"pix_compare_unreal_render","description":"Queue an offscreen render from a saved UE level and camera and compare pixels against a verified native texture export from the current PIX replay. Select a matching stage: display-srgb requires confirmed SDR display encoding (8-bit or 16-bit native PNG, including R10 expanded to 16 bits; never infer encoding from bit depth), scene-linear or final-linear uses RGBA16F, RGBA32F or R11G11B10_FLOAT DDS. Supply the reference's stage, view, color and temporal alignment in referenceContext. Optional region is [x,y,width,height] in full-resolution pixels. PIX waits for submitted jobs and resumes the task with the receipt.","inputSchema":{"type":"object","properties":{"projectId":{"type":"string","pattern":"^[A-F0-9]{64}$"},"referenceExportId":{"type":"string","pattern":"^[A-F0-9]{64}$"},"level":{"type":"string","pattern":"^/Game/(?:[\\p{L}\\p{N}_]+/)*[\\p{L}\\p{N}_]+$","maxLength":220},"camera":{"type":"string","maxLength":240,"description":"Exact camera actor name, label or path. May be omitted when the level has exactly one camera."},"stage":{"type":"string","enum":["display-srgb","scene-linear","final-linear"]},"referenceContext":{"type":"string","maxLength":600,"description":"Record the reference pass, matching camera/framing, RGB color space/display transform and temporal state. Mention any unverified alignment; comparison measures differences without declaring equivalence."},"region":{"type":"array","minItems":4,"maxItems":4,"items":{"type":"integer","minimum":0,"maximum":8192}},"exposureBiasTenths":{"type":"integer","minimum":-160,"maximum":160},"warmupCaptures":{"type":"integer","minimum":0,"maximum":16}},"required":["projectId","referenceExportId","level","stage","referenceContext"],"additionalProperties":false}},
           {"name":"pix_get_unreal_job","description":"Read a persistent Unreal job receipt in the selected project. For a completed comparison, optionally request the reference, render or difference preview image.","inputSchema":{"type":"object","properties":{"projectId":{"type":"string","pattern":"^[A-F0-9]{64}$"},"jobId":{"type":"string","pattern":"^[A-F0-9]{64}$"},"image":{"type":"string","enum":["reference","render","difference"]}},"required":["projectId","jobId"],"additionalProperties":false}},
           {"name":"pix_cancel_unreal_job","description":"When requested, cancel an active workbench-owned Unreal job for the selected project.","inputSchema":{"type":"object","properties":{"projectId":{"type":"string","pattern":"^[A-F0-9]{64}$"},"jobId":{"type":"string","pattern":"^[A-F0-9]{64}$"}},"required":["projectId","jobId"],"additionalProperties":false}},
           {"name":"pix_render_unreal_restoration","description":"Queue a new render from the saved level and camera of a completed Unreal restoration job.","inputSchema":{"type":"object","properties":{"projectId":{"type":"string","pattern":"^[A-F0-9]{64}$"},"jobId":{"type":"string","pattern":"^[A-F0-9]{64}$"}},"required":["projectId","jobId"],"additionalProperties":false}}
         ]}
         """)!.AsObject();
+        using var stream = typeof(PixMcpProtocol).Assembly.GetManifestResourceStream("PixResearch/ResearchTools.json")
+            ?? throw new InvalidOperationException("缺少 PIX 研究工具清单。");
+        foreach (var item in JsonNode.Parse(stream)!.AsArray())
+            result["tools"]!.AsArray().Add(item!.DeepClone());
         foreach (var tool in result["tools"]!.AsArray().OfType<JsonObject>())
         {
             if (tool["name"]!.ToString() is "pix_inspect_frame_render_stage" or "pix_get_event" or "pix_get_pipeline_state" or
@@ -142,7 +197,7 @@ internal static class PixMcpProtocol
         return result;
     }
 
-    internal static (PixTool Tool, JsonObject Arguments) Validate(JsonObject call)
+    internal static (PixTool Tool, JsonObject Arguments) Validate(JsonObject call, PixProfile profile = PixProfile.Full)
     {
         if (call["name"] is not JsonValue value || !value.TryGetValue<string>(out string? name) || !ToolNames.TryGetValue(name, out var tool))
             throw new ArgumentException("未知的 PIX 工具。");
@@ -152,6 +207,9 @@ internal static class PixMcpProtocol
             JsonObject obj => obj,
             _ => throw new ArgumentException("PIX 工具参数必须是对象。"),
         };
+        if (!Allowed(tool, profile) || profile is PixProfile.Live or PixProfile.Research &&
+            (arguments.ContainsKey("flowId") || arguments.ContainsKey("findingKey")))
+            throw new ArgumentException("当前 PIX 工具模式未开放该操作。");
         var schema = Schemas[name];
         var properties = schema["properties"]!.AsObject();
         if (schema["required"] is JsonArray required)
@@ -183,8 +241,21 @@ internal static class PixMcpProtocol
     private static void ValidateValue(string key, JsonNode? argument, JsonObject property)
     {
         string type = property["type"]!.GetValue<string>();
-        if (type == "object" && argument is JsonObject)
+        if (type == "object" && argument is JsonObject obj)
+        {
+            if (property["properties"] is JsonObject fields)
+            {
+                if (property["required"] is JsonArray required && required.Any(k => !obj.ContainsKey(k!.ToString())))
+                    throw new ArgumentException($"PIX 工具参数 {key} 缺少必要字段。");
+                foreach (var (field, value) in obj)
+                {
+                    if (fields[field] is not JsonObject schema)
+                        throw new ArgumentException($"未知的 PIX 工具参数 {key}.{field}。");
+                    ValidateValue(field, value, schema);
+                }
+            }
             return;
+        }
         if (type == "boolean" && argument is JsonValue boolean && boolean.TryGetValue<bool>(out _))
             return;
         if (type == "array" && argument is JsonArray array &&
@@ -218,7 +289,9 @@ internal static class PixMcpProtocol
         var content = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = payload.ToJsonString() });
         if (png != null)
             content.Add(new JsonObject { ["type"] = "image", ["mimeType"] = "image/png", ["data"] = Convert.ToBase64String(png) });
-        return new JsonObject { ["content"] = content, ["isError"] = error };
+        var result = new JsonObject { ["content"] = content, ["isError"] = error };
+        if (payload is JsonObject) result["structuredContent"] = payload.DeepClone();
+        return result;
     }
 
     internal static JsonObject ToolError(string message) => ToolResult(new JsonObject { ["error"] = message }, true);

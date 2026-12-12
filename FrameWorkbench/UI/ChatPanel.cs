@@ -329,6 +329,24 @@ internal sealed partial class ChatPanel : DockPanel
         combo.VerticalContentAlignment = VerticalAlignment.Center;
     }
 
+    internal void DraftStudy(StudyPlace place, string question)
+    {
+        Guard(() =>
+        {
+            if (store == null) Initialize();
+            if (store == null || thread == null || !pix.Navigation.StudyActive) return;
+            if (editing != null) throw new InvalidOperationException("请先完成排队消息的编辑，再加入专题问题。");
+            var target = pix.StudyTarget(store.Identity, place);
+            if (!pix.ChatCurrent(store.CapturePath, target)) return;
+            // This attachment anchors the turn even if the native output is still on a different event.
+            AddFile("观察点定位.txt", System.Text.Encoding.UTF8.GetBytes($"{target.Label} · 原生行 {place.Index}"), "text/plain", target);
+            if (input.Text.Length != 0) input.AppendText(Environment.NewLine + Environment.NewLine);
+            input.AppendText(question);
+            input.CaretIndex = input.Text.Length;
+            input.Focus();
+        });
+    }
+
     private void DraftFrameFlow()
     {
         if (string.IsNullOrWhiteSpace(input.Text)) input.Text = "请绘制当前捕获的整帧渲染流程图。";
@@ -666,7 +684,7 @@ internal sealed partial class ChatPanel : DockPanel
     private void Mentions()
     {
         var menu = new ContextMenu { PlacementTarget = input };
-        foreach (var skill in PixChatSkills.All)
+        foreach (var skill in PixChatSkills.Available(ResearchHost.Profile(pix.CapturePath, thread?.ToolProfile)))
         {
             var entry = new MenuItem { Header = skill.Title };
             entry.Click += (_, _) =>
@@ -740,6 +758,22 @@ internal sealed partial class ChatPanel : DockPanel
         var actions = new WrapPanel();
         if (store is { } currentStore)
         {
+            if (thread is { } currentThread && ResearchHost.For(currentStore.CapturePath) != null)
+            {
+                var profiles = new[] { PixProfile.Research, PixProfile.Frame, PixProfile.Full };
+                var mode = new ComboBox
+                {
+                    ItemsSource = new[] { "RE9 研究 · 取证与本地导出", "整帧 · 取证与流程图", "完整 · 含工程与 UE 工具" },
+                    SelectedIndex = Array.IndexOf(profiles, ResearchHost.Profile(currentStore.CapturePath, currentThread.ToolProfile)),
+                };
+                mode.SelectionChanged += (_, _) =>
+                {
+                    if (mode.SelectedIndex < 0) return;
+                    currentThread.ToolProfile = profiles[mode.SelectedIndex];
+                    Save(currentThread);
+                };
+                panel.Children.Add(Picker("工具模式", mode));
+            }
             var projectLabel = Line(ProjectLabel());
             panel.Children.Add(projectLabel);
             string? chatId = thread?.Id;

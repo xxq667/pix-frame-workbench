@@ -2,12 +2,16 @@ using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace FrameWorkbench;
 
 internal sealed record PixExportSource(string CaptureName, string CaptureSha256, int? ReplayModId, long ReplayVersion,
     uint GlobalId, uint Queue, string ResourceId, string Slot, string Format, string? Stage, PixTexturePoint? Subresource,
-    string? OriginalShaderSha256 = null, string? EntryPoint = null, string? ParentJobId = null, bool? InterfaceMatches = null);
+    string? OriginalShaderSha256 = null, string? EntryPoint = null, string? ParentJobId = null, bool? InterfaceMatches = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Index = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ulong? NativeObject = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TextureViewRange? View = null);
 
 internal sealed record PixExportReceipt(string JobId, string Kind, string FileName, long Bytes, string Sha256, PixExportSource Source);
 

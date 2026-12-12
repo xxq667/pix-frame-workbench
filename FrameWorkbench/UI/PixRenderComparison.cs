@@ -16,17 +16,17 @@ internal static class PixRenderComparison
     private const int DdsHeader = 148;
     private const string NativePng = " · native PNG";
 
-    internal enum PixelFormat { Bgra8, Rgba16Float, Rgba32Float, R11G11B10Float, Rgba8, R10G10B10A2 }
+    internal enum PixelFormat { Bgra8, Rgba16Float, Rgba32Float, R11G11B10Float, Rgba8, R10G10B10A2, Rgba16Code }
 
     internal sealed record Input(PixExportReceipt Reference, string File, string Stage, string Context,
         int Width, int Height, int Left, int Top, int RegionWidth, int RegionHeight, PixelFormat Format)
     {
-        internal bool Linear => Format != PixelFormat.Bgra8;
+        internal bool Linear => Format is not (PixelFormat.Bgra8 or PixelFormat.Rgba16Code);
     }
 
     private static int Stride(PixelFormat format) => format switch
     {
-        PixelFormat.Rgba16Float => 8,
+        PixelFormat.Rgba16Float or PixelFormat.Rgba16Code => 8,
         PixelFormat.Rgba32Float => 16,
         _ => 4,
     };
@@ -41,8 +41,9 @@ internal static class PixRenderComparison
             string format = reference.Source.Format;
             if (extension != ".png" || !format.EndsWith(NativePng, StringComparison.Ordinal) ||
                 format[..^NativePng.Length] is not ("R8G8B8A8_UNORM" or "R8G8B8A8_UNORM_SRGB" or
-                    "B8G8R8A8_UNORM" or "B8G8R8A8_UNORM_SRGB" or "B8G8R8X8_UNORM" or "B8G8R8X8_UNORM_SRGB"))
-                throw new ArgumentException("显示对比要求已确认是 SDR sRGB 的原生 8 位颜色 PNG。");
+                    "B8G8R8A8_UNORM" or "B8G8R8A8_UNORM_SRGB" or "B8G8R8X8_UNORM" or "B8G8R8X8_UNORM_SRGB"
+                    or "R10G10B10A2_UNORM" or "R16G16B16A16_UNORM"))
+                throw new ArgumentException("显示对比需要已确认 SDR sRGB 的原生 8 位或 16 位颜色 PNG。");
         }
         else if (stage is not ("scene-linear" or "final-linear") || extension != ".dds")
             throw new ArgumentException("线性对比要求原生浮点 DDS 参考。");
@@ -51,6 +52,7 @@ internal static class PixRenderComparison
     internal static async Task<Input> Stage(string folder, PixExportReceipt reference, JsonObject arguments, CancellationToken token)
     {
         string stage = arguments["stage"]!.GetValue<string>();
+        ValidateReference(reference, stage);
         string name = stage == "display-srgb" ? "reference-native.png" : "reference-native.dds";
         string file = Path.Combine(folder, name);
         await PixExportStore.CopyVerified(Path.Combine(PixExportStore.Folder(reference.JobId), reference.FileName),
@@ -62,9 +64,11 @@ internal static class PixRenderComparison
         var format = PixelFormat.Bgra8;
         if (stage == "display-srgb")
         {
+            bool highPrecision = reference.Source.Format is "R10G10B10A2_UNORM · native PNG" or "R16G16B16A16_UNORM · native PNG";
             if (header[0] != 0x89 || !header.AsSpan(1, 7).SequenceEqual("PNG\r\n\u001a\n"u8) ||
-                !header.AsSpan(12, 4).SequenceEqual("IHDR"u8) || header[24] != 8 || header[25] is not (2 or 6))
-                throw new InvalidDataException("参考 PNG 必须是原生 RGB8 或 RGBA8。");
+                !header.AsSpan(12, 4).SequenceEqual("IHDR"u8) || header[24] != (highPrecision ? 16 : 8) || header[25] is not (2 or 6))
+                throw new InvalidDataException("PNG 通道或存储位深与原生导出视图不符。");
+            if (highPrecision) format = PixelFormat.Rgba16Code;
             width = BinaryPrimitives.ReadInt32BigEndian(header.AsSpan(16, 4));
             height = BinaryPrimitives.ReadInt32BigEndian(header.AsSpan(20, 4));
         }
@@ -87,7 +91,7 @@ internal static class PixRenderComparison
         }
         if (width <= 0 || height <= 0 || width > MaxDimension || height > MaxDimension || (long)width * height > MaxPixels)
             throw new InvalidDataException("对比支持最多 840 万像素。请检查参考图的尺寸。");
-        if (format != PixelFormat.Bgra8 && stream.Length < DdsHeader + (long)width * height * Stride(format))
+        if (stage != "display-srgb" && stream.Length < DdsHeader + (long)width * height * Stride(format))
             throw new InvalidDataException("DDS 的基准 mip 数据不完整。");
         int[] region = arguments["region"] is JsonArray bounds
             ? bounds.Select(value => value!.GetValue<int>()).ToArray() : [0, 0, width, height];
@@ -117,7 +121,7 @@ internal static class PixRenderComparison
         byte[] before, after;
         if (!input.Linear)
         {
-            before = DecodePng(reference, input.Width, input.Height);
+            before = DecodePng(reference, input.Width, input.Height, input.Format == PixelFormat.Rgba16Code);
             after = DecodePng(observed, input.Width, input.Height);
         }
         else
@@ -199,6 +203,8 @@ internal static class PixRenderComparison
             input.Stage, input.Context, input.Width, input.Height, region = new[] { input.Left, input.Top, input.RegionWidth, input.RegionHeight },
             reference = input.Reference, referenceFile = input.File, referenceFormat = input.Format.ToString(), images,
             metricSpace = linear ? "recorded-linear-rgb" : "srgb-code-values-0-to-1",
+            displayPrecision = linear ? null : new { referenceContainerBits = input.Format == PixelFormat.Rgba16Code ? 16 : 8,
+                observedBits = 8, encoding = "reported-by-caller", transferApplied = false },
             alignment = "reported-by-caller", channels = "RGB", validPixels = valid, nonFinitePixels = count - valid,
             meanAbsoluteError = valid == 0 ? (double?)null : sum / (3.0 * valid),
             rootMeanSquareError = valid == 0 ? (double?)null : Math.Sqrt(squares / (3.0 * valid)),
@@ -220,6 +226,9 @@ internal static class PixRenderComparison
     private static Rgb Pixel(byte[] pixels, int index, PixelFormat format, int offset = 0)
     {
         int position = offset + index * Stride(format);
+        if (format == PixelFormat.Rgba16Code)
+            return new Rgb(BitConverter.ToUInt16(pixels, position) / 65535f, BitConverter.ToUInt16(pixels, position + 2) / 65535f,
+                BitConverter.ToUInt16(pixels, position + 4) / 65535f);
         if (format == PixelFormat.Rgba32Float)
             return new Rgb(BitConverter.ToSingle(pixels, position), BitConverter.ToSingle(pixels, position + 4),
                 BitConverter.ToSingle(pixels, position + 8));
@@ -337,12 +346,34 @@ internal static class PixRenderComparison
         pixels[index + 3] = 255;
     }
 
-    private static byte[] DecodePng(Stream source, int width, int height)
+    internal static byte[] DecodePng(Stream source, int width, int height, bool highPrecision = false)
     {
-        var decoder = new PngBitmapDecoder(source, BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad);
+        var decoder = new PngBitmapDecoder(source, BitmapCreateOptions.IgnoreColorProfile |
+            BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
         if (decoder.Frames.Count != 1 || decoder.Frames[0].PixelWidth != width || decoder.Frames[0].PixelHeight != height)
             throw new InvalidDataException("出图与参考图的分辨率不一致。");
-        var image = new FormatConvertedBitmap(decoder.Frames[0], PixelFormats.Bgra32, null, 0);
+        var frame = decoder.Frames[0];
+        if (highPrecision)
+        {
+            if (frame.Format != PixelFormats.Rgba64 && frame.Format != PixelFormats.Rgb48)
+                throw new InvalidDataException("PNG 解码未保留原始 16 位通道。");
+            var rgba = new byte[checked(width * height * 8)];
+            if (frame.Format == PixelFormats.Rgba64) frame.CopyPixels(rgba, width * 8, 0);
+            else
+            {
+                var rgb = new byte[checked(width * height * 6)];
+                frame.CopyPixels(rgb, width * 6, 0);
+                for (int i = 0; i < width * height; i++)
+                {
+                    Buffer.BlockCopy(rgb, i * 6, rgba, i * 8, 6);
+                    rgba[i * 8 + 6] = rgba[i * 8 + 7] = 255;
+                }
+            }
+            return rgba;
+        }
+        if (frame.Format.BitsPerPixel > 32)
+            throw new InvalidDataException("检测到高位深 PNG，无法作为 8 位图对比。");
+        var image = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
         byte[] pixels = new byte[width * height * 4];
         image.CopyPixels(pixels, width * 4, 0);
         return pixels;

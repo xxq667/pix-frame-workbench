@@ -761,6 +761,7 @@ internal sealed partial class EventNavigation
     {
         flowDocument = result;
         flowRestored = true;
+        StudyDiagramChanged?.Invoke();
         flow?.SetDocument(result);
         flow?.SetFlowStatus("");
     }
@@ -770,6 +771,9 @@ internal sealed partial class EventNavigation
     private static string FlowFile(string hash) => Path.Combine(FrameFlowRoot, "Published", hash + ".json");
     private static string MediaFile(string hash, string? directory = null) =>
         Path.Combine(directory ?? Path.Combine(FrameFlowRoot, "Media"), hash + ".png");
+
+    internal async Task<string> ResearchDigest(CancellationToken token) =>
+        await CaptureDigest(token) ?? throw new IOException("请先保存 PIX 捕获。");
 
     private async Task<string?> CaptureDigest(CancellationToken token)
     {
@@ -782,7 +786,11 @@ internal sealed partial class EventNavigation
             captureStamp = stamp;
             captureHashTask = Task.Run(() => PixExportStore.CaptureHash(path, flowLifetime.Token), flowLifetime.Token);
         }
-        return await captureHashTask.WaitAsync(token);
+        var value = await captureHashTask.WaitAsync(token);
+        file.Refresh();
+        if (!file.Exists || stamp != captureStamp || stamp != $"{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}")
+            throw new IOException("读取过程中捕获已变化，请重新打开。");
+        return value;
     }
 
     private static async Task WriteFlowAtomic(string path, byte[] bytes, CancellationToken token, Func<bool>? current = null)

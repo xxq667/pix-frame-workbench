@@ -1,9 +1,12 @@
 ---
 name: shader-workspace
 description: 在 PIX 中读取、恢复、整理和编译 D3D12 着色器，验证实际回放并对照目标 RT。
+metadata: {"pix":{"schema":1,"version":"1.1.0","title":"着色器工作区","include":["着色器工作区","编译 Shader","Shader 回放替换","应用候选","恢复原始指令","变量分布"],"exclude":["只读 Shader","只读分析"],"requires":[],"recommends":["analyze-shader"],"conflicts":[],"risk":"replay-change","defaultReferences":[]}}
 ---
 
 # 着色器工作区
+
+只读分析优先调用 Shader 分析。用户明确请求编辑、编译或回放实验时才在完整工具模式进入工作区，先确认目标捕获、可支持的阶段和恢复路径。
 
 1. 用 `pix_get_context`、`pix_get_event` 确认此次捕获、队列、原生事件行和阶段。调用 `pix_open_shader_workspace`，传入 `queue`、`index`、`globalId` 和 `stage`。用户要操作面板时传 `show=true`。
 2. 解释代码时，调用 `pix_get_shader_workspace` 读取 `source` 或 `il`，按 `nextOffset` 翻页，并对照 `bindings`、`uses` 和实际输出。引用 Global ID 及阶段。区分捕获源码、恢复稿和根据 IL 推导的说明。

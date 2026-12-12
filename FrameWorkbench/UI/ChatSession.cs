@@ -88,6 +88,26 @@ internal sealed class ChatTurn
     [JsonIgnore] public string? FrameFlowRetryFrom { get; set; }
     [JsonIgnore] public bool FrameFlowContinuation { get; set; }
     public Dictionary<uint, List<ChatProof>> Proofs { get; set; } = [];
+    public HashSet<uint> ProvenEvents { get; set; } = [];
+    public PixProfile Profile { get; set; } = PixProfile.Legacy;
+
+    internal void RetainProof(uint id, List<ChatProof> pending)
+    {
+        ProvenEvents.Add(id);
+        if (pending.Count == 0) return;
+        if (!Proofs.TryGetValue(id, out var marks))
+        {
+            // Retain IDs for the full outline. Only detailed bindings cost a slot.
+            if (Proofs.Count >= 1024)
+            {
+                var evict = Proofs.Keys.First(k => k != Target.Event);
+                ProvenEvents.Add(evict);
+                Proofs.Remove(evict);
+            }
+            Proofs[id] = marks = [];
+        }
+        marks.AddRange(pending.Except(marks).OrderByDescending(m => m.Kind == "Shader").Take(96 - marks.Count));
+    }
     public bool Expanded { get; set; }
 
     internal void FinishWithoutAnswer(string state, string message)
@@ -99,6 +119,7 @@ internal sealed class ChatTurn
 
 internal sealed class ChatThread
 {
+    public PixProfile? ToolProfile { get; set; }
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Title { get; set; } = "新对话";
     public bool Pinned { get; set; }

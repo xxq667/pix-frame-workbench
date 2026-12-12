@@ -59,11 +59,12 @@ internal sealed partial class ShaderWorkbenchPanel : DockPanel
         LastChildFill = true;
         var controls = new WrapPanel { Margin = new Thickness(3) };
         AddTop(controls, this);
+        ConnectStudyNavigation(controls);
         controls.Children.Add(Button("读取所选事件", "从 PIX 当前事件列出实际绑定的 Shader 阶段", () => OpenCurrent()));
         controls.Children.Add(stages);
         controls.Children.Add(Button("保存并预览", "Ctrl+S · 编译通过后刷新右侧画面", SaveCurrent));
         controls.Children.Add(Button("全部保存", "保存并排队编译打开的修改稿", SaveAll));
-        controls.Children.Add(Button("刷新", "从当前 PIX 事件重新读取绑定", () => OpenCurrent(stages.SelectedItem as string)));
+        controls.Children.Add(Button("刷新", "从当前观察点或所选 PIX 事件重新读取绑定", () => OpenStage(stages.SelectedItem as string)));
         recover = Button("恢复 HLSL", "用本机 RenoDX 生成单独的 HLSL 草稿", Recover);
         controls.Children.Add(recover);
         apply = Button("使用编译后的 HLSL", "核对候选及本次回放的影响范围", Apply);
@@ -135,7 +136,7 @@ internal sealed partial class ShaderWorkbenchPanel : DockPanel
         AutomationProperties.SetName(editor, "HLSL 草稿编辑器");
         list.SelectionChanged += (_, _) => { if (!refreshing && list.SelectedItem is ListBoxItem { Tag: EventNavigation.ShaderWorkspaceState item }) Select(item); };
         files.SelectionChanged += (_, _) => capture.Text = (files.SelectedItem as EventNavigation.ShaderWorkspaceFile)?.Text ?? "";
-        stages.SelectionChanged += (_, _) => { if (!refreshing && !opening && stages.SelectedItem is string stage) OpenCurrent(stage); };
+        stages.SelectionChanged += (_, _) => { if (!refreshing && !opening && stages.SelectedItem is string stage) OpenStage(stage); };
         slots.SelectionChanged += (_, _) => { if (!refreshing) Run(ChangePreviewSlot); };
         editor.TextChanged += (_, _) =>
         {
@@ -196,6 +197,7 @@ internal sealed partial class ShaderWorkbenchPanel : DockPanel
     private void Select(EventNavigation.ShaderWorkspaceState workspace)
     {
         if (lifetime.IsCancellationRequested) return;
+        ClearStudyNavigation();
         if (!workspaces.ContainsKey(workspace.Id))
         {
             workspaces.Add(workspace.Id, workspace);
@@ -458,6 +460,8 @@ internal sealed partial class ShaderWorkbenchPanel : DockPanel
         lifetime.Cancel();
         nav.ShaderWorkspaceChanged -= OnChanged;
         nav.ShaderWorkspaceSelected -= Select;
+        nav.StudyShaderReady -= SetStudyNavigation;
+        nav.StudyReset -= ClearStudyNavigation;
         lifetime.Dispose();
     }
 

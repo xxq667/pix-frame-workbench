@@ -27,6 +27,16 @@ internal sealed record FrameFlowAlgorithm(FrameFlowResource[] Inputs, FrameFlowR
 
 internal sealed partial class EventNavigation
 {
+    // An entry point locates the pass but cannot establish the operation executed by it.
+    internal static bool OperationAnchor(string? anchor)
+    {
+        if (string.IsNullOrWhiteSpace(anchor)) return false;
+        string part = anchor.Trim();
+        return !Regex.IsMatch(part, @"^(?:;|//|/\*|declare\b|define\b|EntryFunctionName\b|shader hash\b)") &&
+            !Regex.IsMatch(part, @"^[@%]?[A-Za-z_][A-Za-z_0-9.$:]*\s*(?:\(\s*\))?$") &&
+            Regex.IsMatch(part, @"(?:[=+*/<>()[\]&|]|(?:\b(?:call|extractvalue|store|load|br|fcmp|icmp|mul|return|select|phi)\b\s+))");
+    }
+
     private static FrameFlowStep[]? BuildFlowSteps(FlowRange stage, FlowAction[] members, FrameFlowDraft draft)
     {
         if (stage.Steps is not { Length: > 0 } steps) return null;
@@ -104,6 +114,9 @@ internal sealed partial class EventNavigation
                 Add(stage.First, "stage-title", "阶段用途仍需说明。", "用已核实的画面或数据贡献命名。");
             if (workload.Length > 0 && stage.Steps is not { Length: > 0 })
                 Add(stage.First, "stage-steps", "本段缺少关键计算或绘制步骤。", "检查代表事件的 Shader 和绑定。");
+            foreach (var step in (stage.Steps ?? []).Where(s => s.Source == "shader" && !OperationAnchor(s.Anchor)))
+                Add(step.Action.Index, "shader-symbol-only", $"「{step.Title}」只定位了 Shader，计算逻辑待核实。",
+                    "引用实际加载、分量提取、比较、运算或写出指令，并核对所在分支与绑定。");
             if (workload.Length > 0 && algorithm?.Outputs is not { Length: > 0 })
                 Add(stage.First, "stage-outputs", "核心工作缺少已定位的关键产出。", "检查关键 Draw/Dispatch 的 RTV、DSV、UAV 或缓冲区。");
 

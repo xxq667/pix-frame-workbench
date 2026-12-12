@@ -84,9 +84,11 @@ internal sealed class ChatRunProgress : IDisposable
         if (!frameFlow) idle.CancelAfter(IdleLimit);
     }
 
-    internal long ToolStarted(string label, bool frame)
+    internal long ToolStarted(string label, bool frame, int timeoutSeconds = 0)
     {
         if (frame) EnterFrameFlow();
+        if (started && !frameFlow && timeoutSeconds > 0 && !Token.IsCancellationRequested)
+            idle.CancelAfter(TimeSpan.FromSeconds(Math.Max(IdleLimit.TotalSeconds, timeoutSeconds + 20)));
         toolCalls++;
         stage = label;
         return clock.GetTimestamp();

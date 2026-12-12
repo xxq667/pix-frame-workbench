@@ -2,5 +2,7 @@
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)FrameFlowAcceptanceTests.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ShaderWorkspaceTests.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)RenderStudyTests.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ResearchTests.cs" />
   </ItemGroup>
 </Project>

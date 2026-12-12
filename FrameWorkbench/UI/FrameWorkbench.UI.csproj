@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Mcp/PixMcpProtocol.cs" Link="PixMcpProtocol.cs" />
+    <EmbeddedResource Include="../Mcp/ResearchTools.json" LogicalName="PixResearch/ResearchTools.json" />
     <EmbeddedResource Include="../Unreal/restore.py" LogicalName="PixUnreal/restore.py" />
     <EmbeddedResource Include="../Unreal/live_editor.py" LogicalName="PixUnreal/live_editor.py" />
     <EmbeddedResource Include="../Unreal/live_client.py" LogicalName="PixUnreal/live_client.py" />

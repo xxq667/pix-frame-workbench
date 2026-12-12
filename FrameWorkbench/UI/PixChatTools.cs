@@ -16,7 +16,6 @@ namespace FrameWorkbench;
 
 internal sealed class PixChatToolPipe : IAsyncDisposable
 {
-    private readonly NamedPipeServerStream pipe;
     private readonly CancellationTokenSource stop;
     private readonly Task serving;
     internal string Name { get; } = PixMcpProtocol.PipePrefix + Guid.NewGuid().ToString("N");
@@ -24,12 +23,14 @@ internal sealed class PixChatToolPipe : IAsyncDisposable
     internal PixChatToolPipe(Dispatcher dispatcher, Func<JsonObject, CancellationToken, Task<JsonObject>> run, CancellationToken token)
     {
         stop = CancellationTokenSource.CreateLinkedTokenSource(token);
-        pipe = new NamedPipeServerStream(Name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         serving = Task.Run(async () =>
         {
+            var cancel = stop.Token;
+            while (!cancel.IsCancellationRequested)
             try
             {
-                var cancel = stop.Token;
+                await using var pipe = new NamedPipeServerStream(Name, PipeDirection.InOut, 1,
+                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await pipe.WaitForConnectionAsync(cancel);
                 using var reader = new StreamReader(pipe, Encoding.UTF8, leaveOpen: true);
                 using var writer = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
@@ -41,15 +42,14 @@ internal sealed class PixChatToolPipe : IAsyncDisposable
                         if (line.Length > PixMcpProtocol.MaximumCallChars || JsonNode.Parse(line) is not JsonObject call)
                             throw new InvalidDataException("PIX 工具请求无效。");
                         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-                        timeout.CancelAfter(TimeSpan.FromSeconds(PixMcpProtocol.IsFlowCall(call) ? 180 :
-                            call["name"]?.ToString() == "pix_open_shader_workspace" ? 90 : 20));
+                        timeout.CancelAfter(TimeSpan.FromSeconds(PixMcpProtocol.HostTimeout(call)));
                         var pending = await dispatcher.InvokeAsync(() => run(call, timeout.Token), DispatcherPriority.Background, timeout.Token);
                         reply = await pending;
                         timeout.Token.ThrowIfCancellationRequested();
                     }
                     catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
                     {
-                        reply = PixMcpProtocol.ToolError("PIX 取证超时。");
+                        reply = PixMcpProtocol.ToolError("PIX 工具超时，未自动重试。写入状态请先查回执。");
                     }
                     catch (Exception ex) when (!cancel.IsCancellationRequested && ex is not OperationCanceledException)
                     {
@@ -59,11 +59,12 @@ internal sealed class PixChatToolPipe : IAsyncDisposable
                     await writer.WriteLineAsync(reply.ToJsonString().AsMemory(), cancel);
                 }
             }
-            catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException) { }
-            finally
+            catch (IOException) when (!cancel.IsCancellationRequested)
             {
-                await pipe.DisposeAsync();
+                // Dispose the old stream before accepting the next client. Never reuse a partial reply.
+                await Task.Delay(25);
             }
+            catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException) { break; }
         });
     }
 
@@ -89,7 +90,7 @@ internal sealed partial class EventNavigation
         {
             ResumeJobIds = turn.UnrealResumed ? turn.UnrealJobs.Where(job => job.ProjectId == turn.ProjectId).Select(job => job.Id).ToArray() : [],
         };
-        var (tool, arguments) = PixMcpProtocol.Validate(call);
+        var (tool, arguments) = PixMcpProtocol.Validate(call, turn.Profile);
         if (tool == PixTool.GetShaderWorkspaceJob)
         {
             if (closed || document.IsClosed) throw new InvalidOperationException("该轮对话的捕获已关闭。");
@@ -101,6 +102,7 @@ internal sealed partial class EventNavigation
                 or PixTool.ValidateFrameRenderFlow or PixTool.GetContext or PixTool.LoadSkill or PixTool.ListSkills or PixTool.ListCapabilities))
             throw new InvalidOperationException("整帧校验进行中，请先通过 section=validation 读取校验状态。");
         var proofs = new Dictionary<uint, List<ChatProof>>();
+        var callBindings = new Dictionary<uint, PipelineItem[]>();
         uint? U32(string key) => arguments[key]?.GetValue<uint>();
         int Number(string key, int fallback = 0) => arguments[key]?.GetValue<int>() ?? fallback;
         string? Text(string key) => arguments[key]?.GetValue<string>();
@@ -132,8 +134,11 @@ internal sealed partial class EventNavigation
             PixTool.GetEvent => await Event(U32("queue"), Number("index", -1), U32("globalId"), Number("offset")),
             PixTool.GetResourceHistory => await History(EventId(), Text("resourceId"), U32("queue"), Text("access"), Number("offset")),
             PixTool.GetShader => await Shader(EventId(), Text("stage"), Text("representation") ?? "auto", Number("offset")),
-            PixTool.ListSkills => JsonSerializer.SerializeToNode(PixChatSkills.Catalog()),
+            PixTool.ListSkills => JsonSerializer.SerializeToNode(PixChatSkills.Catalog(turn.Profile)),
+            PixTool.LoadSkill when Text("id")?.StartsWith("re9-", StringComparison.Ordinal) == true
+                => await ResearchCall(),
             PixTool.LoadSkill => LoadSkill(Text("id"), Text("reference")),
+            >= PixTool.SearchSkills and <= PixTool.MeasureTextureRegions => await ResearchCall(),
             PixTool.ListCapabilities => Capabilities(),
             PixTool.GetPixelHistory => await PixelHistory(),
             PixTool.GetTextureEvidence => await TextureEvidence(),
@@ -177,7 +182,8 @@ internal sealed partial class EventNavigation
         Check();
         if (result is JsonObject evidence && tool is not (PixTool.ListCapabilities or PixTool.LoadSkill or PixTool.GetUnrealRecipe
             or PixTool.InspectUnrealProject or PixTool.GetUnrealJob or PixTool.CancelUnrealJob or PixTool.RenderUnrealRestoration))
-            evidence["captureContext"] = JsonSerializer.SerializeToNode(new
+            evidence[tool is >= PixTool.SearchSkills and <= PixTool.ReadKnowledge ? "activePixContext" : "captureContext"] =
+                JsonSerializer.SerializeToNode(new
             {
                 name = Path.GetFileName(document.FullPath),
                 replayVersion = target.Modification,
@@ -186,15 +192,151 @@ internal sealed partial class EventNavigation
             });
         foreach (var (id, pending) in proofs)
         {
-            if (!turn.Proofs.TryGetValue(id, out var marks))
-            {
-                if (turn.Proofs.Count >= 512)
-                    continue;
-                turn.Proofs[id] = marks = [];
-            }
-            marks.AddRange(pending.Except(marks).Take(72 - marks.Count));
+            turn.RetainProof(id, pending);
         }
         return result!;
+
+        async Task<JsonNode> ResearchCall()
+        {
+            var host = ResearchHost.For(document.FullPath) ?? throw new InvalidOperationException("未为此捕获配置 RE9 研究工具。");
+            if (turn.Profile == PixProfile.Legacy)
+                throw new InvalidOperationException("本轮未启用 RE9 研究。");
+            string name = call["name"]!.ToString();
+            if (tool == PixTool.GetRenderStudy)
+                return StudyEvidencePage((await StudyAsync(token)).Data, Text("topic"), Number("offset"), Number("count", 16));
+            if (tool is PixTool.LoadSkill or PixTool.ActivateSkills or PixTool.DescribeSkill)
+            {
+                var selected = PixChatSkills.Available(turn.Profile).Select(x => x.Id).ToHashSet();
+                if (Text("id") is { } asked && !selected.Contains(asked) ||
+                    arguments["ids"] is JsonArray ids && ids.Any(x => !selected.Contains(x!.ToString())))
+                    throw new ArgumentException("该专项在当前模式不可用。");
+            }
+            if (tool is PixTool.LoadSkill or PixTool.SearchSkills or PixTool.ActivateSkills or PixTool.DescribeSkill)
+                return await host.Analyze(name, arguments, PixChatSkills.WorkerScope(turn.Profile), token);
+            if (tool is not (PixTool.TraceShaderValue or PixTool.TraceResourceChain or PixTool.MeasureTextureRegions))
+                return await host.Analyze(name, arguments, new { }, token);
+
+            uint id = EventId();
+            var loc = RequireExactToolAnchor(id);
+            if (tool == PixTool.MeasureTextureRegions)
+            {
+                var item = await FindBinding(id, Text("resourceId"), Text("slot"), true);
+                var place = StudyTexture(id, item);
+                var surface = await StudySurface(place, token);
+                Check();
+                Proven(id, item);
+                return await host.Analyze(name, arguments, new
+                {
+                    dds = surface.NativeDds,
+                    source = new { globalId = id, queue = loc.Context.Id, index = loc.Index, format = surface.Format,
+                        mip = surface.ResourceMip, slot = Text("slot"), resourceId = Text("resourceId"),
+                        nativeObject = place.Texture!.NativeObject, view = place.Texture.Binding.View },
+                }, token);
+            }
+            if (tool == PixTool.TraceShaderValue)
+            {
+                var shader = await Shader(id, Text("stage"), "il", 0, full: true);
+                var il = shader["code"]?.GetValue<string>() ?? throw new InvalidOperationException("当前事件未返回完整 IL。");
+                var trace = (await host.Analyze(name, arguments, new { il }, token)).AsObject();
+                trace["queue"] = loc.Context.Id;
+                trace["index"] = loc.Index;
+                trace["reused"] = shader["reused"]?.DeepClone();
+                var rows = trace["items"]!.AsArray().OfType<JsonObject>().ToArray();
+                var bindings = await Bindings(id) ?? throw BindingUnavailable();
+                var diagnostic = new Dictionary<PipelineItem, byte[]>();
+                bool readValues = arguments["readConstants"]?.GetValue<bool>() == true;
+                foreach (var row in rows)
+                {
+                    if (row["slot"]?.ToString() is not { } register) continue;
+                    var found = bindings.Where(b => ResearchSlotMatches(SampleBinding.From(b), register,
+                        Text("stage"), row["space"]?.GetValue<uint>() ?? 0)).Take(2).ToArray();
+                    if (found is not [var bound]) continue;
+                    var resolved = DescribeFlowBinding(loc, id, bound);
+                    row["binding"] = JsonSerializer.SerializeToNode(new { resourceId = resolved.Resource.ToString(CultureInfo.InvariantCulture),
+                        nativeObject = resolved.NativeObject, slot = resolved.Binding.Slot, format = resolved.Binding.Format, view = resolved.Binding.View });
+                    Proven(id, bound);
+                    if (!readValues || row["op"]?.ToString() != "extractvalue" ||
+                        row["viewByteOffset"] is not JsonValue offset || !offset.TryGetValue<int>(out int at) ||
+                        row["scalar"]?.ToString() is not { } scalar ||
+                        bound.ReferencePoint.EngineSlot.Binding != PixBufferBinding.PIX_BINDING_CONSTANT) continue;
+                    if (!diagnostic.TryGetValue(bound, out var bytes))
+                    {
+                        if (diagnostic.Count >= 4)
+                        {
+                            row["constantUnavailable"] = "每页最多读取四个不同 CBV，请按寄存器缩小范围。";
+                            continue;
+                        }
+                        try { bytes = await ReadBuffer(id, bound, token); }
+                        catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException)
+                        {
+                            row["constantUnavailable"] = FrameFlowText.Limit(ex.Message, 200);
+                            continue;
+                        }
+                        Check();
+                        diagnostic[bound] = bytes;
+                    }
+                    var word = ReadScalar(bytes, at, scalar);
+                    word["bindingOffsetBytes"] = bound.ReferencePoint.EngineDesc.Buffer.OffsetBytes.ToString(CultureInfo.InvariantCulture);
+                    row["constant"] = word;
+                }
+                trace["constantReadCount"] = diagnostic.Count;
+                return trace;
+            }
+
+            var items = await Bindings(id) ?? throw BindingUnavailable();
+            var matches = items.Where(item => item.Resource != null &&
+                (Text("resourceId") == null || item.Resource.EngineId.ToString(CultureInfo.InvariantCulture) == Text("resourceId")) &&
+                ResearchSlotMatches(SampleBinding.From(item), Text("slot")!, Text("stage"), U32("space") ?? 0)).Take(2).ToArray();
+            if (matches is not [var anchor]) throw new ArgumentException("请提供唯一的完整槽位、阶段及资源 ID。");
+            var fact = DescribeFlowBinding(loc, id, anchor);
+            Proven(id, anchor);
+            var raw = await ReadHistoryRecords(fact.Resource, token);
+            Check();
+            if (raw == null || FlowUsage(raw) is not { } history)
+                throw new InvalidOperationException("历史不可用或存在未定位读写，请查询原生资源历史。");
+            var visits = history.Select(u => new FlowUsageObservation(u.Target.Context.Id, u.Target.Index,
+                u.Id, u.Kind, u.Name, u.Slot)).ToArray();
+            var links = StudyDocument?.Stages.SelectMany(s => s.Inputs)
+                .Where(e => e.Producer == fact || e.Consumer == fact).ToArray() ?? [];
+            var facts = new HashSet<PassFact> { fact };
+            foreach (var link in links) { facts.Add(link.Producer); facts.Add(link.Consumer); }
+            bool before = Text("direction") != "after";
+            var nearby = visits.Where(v => v.Queue == fact.Queue && (before ? v.Index < fact.Index : v.Index > fact.Index) &&
+                    v.Kind != UsageKind.Barrier && (!before || v.Kind != UsageKind.Read))
+                .OrderBy(v => before ? -v.Index : v.Index).ToArray();
+            var remoteVisits = visits.Where(v => v.Queue != fact.Queue && v.Kind != UsageKind.Barrier && (!before || v.Kind != UsageKind.Read));
+            foreach (var v in nearby.Take(2).Concat(nearby.Skip(Number("offset")).Take(10))
+                .Concat(remoteVisits.TakeLast(6)).Distinct())
+            {
+                if (Resolve(v.GlobalId) is not { } where || where.Context.Id != v.Queue || where.Index != v.Index) continue;
+                var nearItems = await Bindings(v.GlobalId);
+                if (nearItems == null) continue;
+                foreach (var row in nearItems.Where(x => x.Resource?.EngineId == fact.Resource ||
+                             fact.NativeObject != 0 && x.ReferencePoint.EngineDesc.ApiRef == fact.NativeObject))
+                {
+                    facts.Add(DescribeFlowBinding(where, v.GlobalId, row));
+                    Proven(v.GlobalId, row);
+                }
+            }
+            var foreign = visits.Where(v => v.Queue != fact.Queue && v.Kind != UsageKind.Barrier)
+                .Select(v => (v.Queue, v.Index)).Distinct().ToArray();
+            var fences = foreign.Length == 0 ? [] : ReadFrameFences(token);
+            var here = (fact.Queue, fact.Index);
+            var ordering = foreign.Select(remote =>
+            {
+                var prior = FenceProof(fences, remote, here);
+                var next = FenceProof(fences, here, remote);
+                var proof = (prior == null) != (next == null) ? prior ?? next : null;
+                return new { remote.Queue, remote.Index, proof, state = proof == null ? "sync-required" : prior != null ? "before" : "after" };
+            }).ToArray();
+            var result = await host.Analyze(name, arguments, new
+            {
+                capture = target.Modification == 0 ? await ResearchDigest(token) : null,
+                anchor = fact, facts = facts.ToArray(), history = new[] { new FlowResourceHistory(fact.Resource, visits) }, links, ordering,
+            }, token);
+            result["bindingInspection"] = "实时补查最近 2 行、本页前 10 行及最多 6 条外队列行。原始回放可复用同帧且匹配历史行的已保存视图。未知视图需按原生行另查。";
+            return result;
+        }
 
         JsonObject ContextSelection()
         {
@@ -207,10 +349,10 @@ internal sealed partial class EventNavigation
                 selection[key]!["Resource"] = binding.Resource.ToString(CultureInfo.InvariantCulture);
         }
 
-        static JsonObject Capabilities()
+        JsonObject Capabilities()
         {
-            var result = PixMcpProtocol.ToolList();
-            result["skills"] = JsonSerializer.SerializeToNode(PixChatSkills.Catalog());
+            var result = PixMcpProtocol.ToolList(turn.Profile);
+            result["skills"] = JsonSerializer.SerializeToNode(PixChatSkills.Catalog(turn.Profile));
             return result;
         }
 
@@ -240,7 +382,7 @@ internal sealed partial class EventNavigation
 
         JsonNode LoadSkill(string? id, string? reference)
         {
-            var skill = PixChatSkills.All.FirstOrDefault(skill => skill.Id == id)
+            var skill = PixChatSkills.Available(turn.Profile).FirstOrDefault(skill => skill.Id == id && skill.ExternalReferences == null)
                 ?? throw new ArgumentException("未知的 PIX Skill。");
             return JsonSerializer.SerializeToNode(new { skill.Id, skill.Title, Reference = reference,
                 Instructions = reference == null ? skill.Instructions : skill.Reference(reference) })!;
@@ -327,16 +469,20 @@ internal sealed partial class EventNavigation
         {
             if (!document.IsAnalysisRunning)
                 return null;
+            if (callBindings.TryGetValue(id, out var cached)) return cached;
             var result = await GpuResourceManager.GetInstance(document).GetPipelineResourcesAsync(id).WaitAsync(token);
             Check();
-            return result?.Hr.Succeeded == true
-                ? result.Items.Where(item => item.Resource != null && item.ReferencePoint.EngineRecord.Bound != 0 && item.ReferencePoint.EngineRecord.Hr >= 0).ToArray()
-                : null;
+            if (result?.Hr.Succeeded != true) return null;
+            var bound = result.Items.Where(item => item.Resource != null && item.ReferencePoint.EngineRecord.Bound != 0 &&
+                item.ReferencePoint.EngineRecord.Hr >= 0).ToArray();
+            if (callBindings.Count < 20) callBindings[id] = bound;
+            return bound;
         }
 
         object Bound(PipelineItem item) => new
         {
             resourceId = item.Resource!.EngineId.ToString(CultureInfo.InvariantCulture),
+            nativeObject = item.ReferencePoint.EngineDesc.ApiRef.ToString(CultureInfo.InvariantCulture),
             name = FrameFlowText.Limit(TextureBrowser.Name(item), 160),
             binding = SampleBinding.From(item),
             nativeResourceType = item.ReferencePoint.EngineDesc.Type.ToString(),
@@ -721,7 +867,7 @@ internal sealed partial class EventNavigation
 
         async Task<JsonNode> CreateRestorationBundle()
         {
-            string signature = await PixExportStore.CaptureHash(document.FullPath, token);
+            string signature = await ResearchDigest(token);
             Check();
             var exports = arguments["exportIds"]!.AsArray().Select(node => node!.GetValue<string>());
             var missing = (arguments["missing"] as JsonArray)?.Select(node => node!.GetValue<string>()).ToArray() ?? [];
@@ -751,7 +897,7 @@ internal sealed partial class EventNavigation
         async Task<JsonNode> SubmitUnrealRestoration()
         {
             var selected = Project();
-            string capture = await PixExportStore.CaptureHash(document.FullPath, token);
+            string capture = await ResearchDigest(token);
             var editor = await Task.Run(() => PixUnrealEditor.Resolve(selected), token);
             Check();
             var job = await PixUnrealJobs.Restore(selected, editor, Text("bundleId")!, capture, arguments["recipe"]!.AsObject(), token, unrealOrigin);
@@ -772,7 +918,7 @@ internal sealed partial class EventNavigation
         {
             var selected = Project();
             var editor = await Task.Run(() => PixUnrealEditor.Resolve(selected), token);
-            string capture = await PixExportStore.CaptureHash(document.FullPath, token);
+            string capture = await ResearchDigest(token);
             var reference = await PixExportStore.Verify(Text("referenceExportId")!, capture, token);
             Check();
             if (reference.Source.ReplayModId != target.ReplayModId || reference.Source.ReplayVersion != target.Modification)
@@ -810,7 +956,7 @@ internal sealed partial class EventNavigation
                         if (source?.ProjectId != selected.Id) throw new ArgumentException("本工程中找不到该本地资源登记。");
                         break;
                     case "pix":
-                        var export = await PixExportStore.Verify(id, await PixExportStore.CaptureHash(document.FullPath, token), token);
+                        var export = await PixExportStore.Verify(id, await ResearchDigest(token), token);
                         bool png = export.Kind == "texture" && Path.GetExtension(export.FileName) == ".png" &&
                             export.Source.Format.EndsWith(" · native PNG", StringComparison.Ordinal);
                         bool glb = export.Kind == "mesh" && Path.GetExtension(export.FileName) == ".glb";
@@ -944,7 +1090,7 @@ internal sealed partial class EventNavigation
             Proven(id, shader);
             if (compiled.Bytecode is { } bytes)
             {
-                string capture = await PixExportStore.CaptureHash(document.FullPath, token);
+                string capture = await ResearchDigest(token);
                 Check();
                 var origin = new PixExportSource(Path.GetFileName(document.FullPath), capture, mod.Id, target.Modification,
                     id, location.Context.Id, shader.Resource!.EngineId.ToString(CultureInfo.InvariantCulture),
@@ -987,7 +1133,7 @@ internal sealed partial class EventNavigation
                 throw new InvalidOperationException("PIX 未提供捕获源码，请提供自包含 HLSL 草稿。");
             if (Encoding.UTF8.GetByteCount(draft) > 256 * 1024)
                 throw new ArgumentException("Shader 草稿超过 256 KiB。");
-            string signature = await PixExportStore.CaptureHash(document.FullPath, token);
+            string signature = await ResearchDigest(token);
             Check();
             var origin = new PixExportSource(Path.GetFileName(document.FullPath), signature, mod.Id, target.Modification,
                 id, location.Context.Id, shader.Resource!.EngineId.ToString(CultureInfo.InvariantCulture),
@@ -1002,7 +1148,7 @@ internal sealed partial class EventNavigation
         async Task<JsonNode> CompileShaderWorkspace()
         {
             string job = Text("jobId")!;
-            string signature = await PixExportStore.CaptureHash(document.FullPath, token);
+            string signature = await ResearchDigest(token);
             var draft = await PixExportStore.Verify(job, signature, token);
             Check();
             var origin = draft.Source;
@@ -1182,6 +1328,8 @@ internal sealed partial class EventNavigation
             var loc = Locate(id);
             string kind = Text("kind")!;
             string extension, resourceId, slot, format;
+            TextureViewRange? sourceView = null;
+            ulong? nativeObject = null;
             string? stage = null;
             PixTexturePoint? subresource = null;
             string[]? attributes = null, missingAttributes = null;
@@ -1248,6 +1396,8 @@ internal sealed partial class EventNavigation
                     subresource = TexturePoint(id, item);
                     var texture = await ReadTexture(id, item, subresource, token);
                     Check();
+                    if (item.ReferencePoint.EngineDesc.ApiRef is > 0) nativeObject = item.ReferencePoint.EngineDesc.ApiRef;
+                    sourceView = ReadFlowTextureView(texture, item);
                     if (Text("textureFormat") == "dds")
                     {
                         bytes = await SaveNativeTexture(texture, png: false, token);
@@ -1270,10 +1420,11 @@ internal sealed partial class EventNavigation
                 Proven(id, item);
             }
             Check();
-            string signature = await PixExportStore.CaptureHash(document.FullPath, token);
+            string signature = await ResearchDigest(token);
             Check();
             var origin = new PixExportSource(Path.GetFileName(document.FullPath), signature, target.ReplayModId, target.Modification,
-                id, loc.Context.Id, resourceId, slot, format, stage, subresource);
+                id, loc.Context.Id, resourceId, slot, format, stage, subresource,
+                Index: kind == "texture" ? loc.Index : null, NativeObject: nativeObject, View: sourceView);
             var receipt = await PixExportStore.Publish(kind, extension, bytes, origin, token);
             Check();
             onExport?.Invoke(receipt);
@@ -1288,7 +1439,7 @@ internal sealed partial class EventNavigation
 
         async Task<JsonNode> ExportStatus()
         {
-            var receipt = await PixExportStore.Verify(Text("jobId")!, await PixExportStore.CaptureHash(document.FullPath, token), token);
+            var receipt = await PixExportStore.Verify(Text("jobId")!, await ResearchDigest(token), token);
             Check();
             onExport?.Invoke(receipt);
             return JsonSerializer.SerializeToNode(receipt)!;
@@ -1297,7 +1448,7 @@ internal sealed partial class EventNavigation
         async Task<JsonNode> ProjectDelivery(bool publish)
         {
             var selected = Project();
-            var receipt = await PixExportStore.Verify(Text("jobId")!, await PixExportStore.CaptureHash(document.FullPath, token), token);
+            var receipt = await PixExportStore.Verify(Text("jobId")!, await ResearchDigest(token), token);
             Check();
             var delivery = publish ? await PixProjectDelivery.Deliver(selected, receipt, token)
                 : await PixProjectDelivery.Verify(selected, receipt, token);
@@ -1448,7 +1599,15 @@ internal sealed partial class EventNavigation
             var retained = draft?.ShaderText.GetValueOrDefault((location.Context.Id, location.Index, match, representation));
             if (retained?.Resource != shader.Resource.EngineId) retained = null;
             string? code = retained?.Code, codeKind = retained?.Kind, sourceName = retained?.SourceName;
-            if (retained == null && record != null && mod != null)
+            var key = (target.ReplayModId, id, shader.Resource!.EngineId, match);
+            bool cached = false;
+            if (code == null && representation == "il" && target.Modification == 0 && researchIL.TryGetValue(key, out var prior))
+            {
+                code = prior;
+                codeKind = "IL";
+                cached = true;
+            }
+            if (code == null && record != null && mod != null)
             {
                 if (representation != "il")
                 {
@@ -1477,6 +1636,12 @@ internal sealed partial class EventNavigation
                     {
                         code = request.ILDisassembly;
                         codeKind = "IL";
+                        if (target.Modification == 0 && code.Length <= 8 * 1024 * 1024)
+                        {
+                            while (researchIL.Count >= 12 || researchIL.Values.Sum(s => s.Length) + code.Length > 8 * 1024 * 1024)
+                                researchIL.Remove(researchIL.Keys.First());
+                            researchIL[key] = code;
+                        }
                     }
                 }
             }
@@ -1499,7 +1664,7 @@ internal sealed partial class EventNavigation
             foreach (var item in stageBindings.Concat(outputs)) Proven(id, item);
             return JsonSerializer.SerializeToNode(new { globalId = id, queue = location.Context.Id, stage = match, shader = Bound(shader),
                 bindings = stageBindings.Select(Bound).ToArray(), outputs = outputs.Select(Bound).ToArray(),
-                representation, codeKind, sourceName, reused = retained != null, code = excerpt,
+                representation, codeKind, sourceName, reused = retained != null || cached, code = excerpt,
                 nextOffset = code != null && start + length < code.Length ? (int?)start + length : null,
                 missing = codeKind == null ? representation switch
                 {

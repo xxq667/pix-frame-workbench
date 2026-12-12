@@ -74,6 +74,7 @@ internal sealed partial class OutputWorkbench
     public OutputWorkbench(PipelineView view)
     {
         this.view = view;
+        ResearchHost.ConfigurePresentation(CapturePath);
         Navigation = new EventNavigation(view.Document);
         ShaderWorkspacePanel = new ShaderWorkbenchPanel(Navigation);
         Navigation.ShaderWorkspaceSelected += _ => ShowShaderWorkspace();
@@ -85,6 +86,7 @@ internal sealed partial class OutputWorkbench
         };
         Navigation.OpenFlowTextureRequested += (item, evidence) =>
         {
+            HideStudy();
             ActivatePane("输出（Output）");
             uint id = evidence.Fact.Global;
             if (evidence.Point is { } point)
@@ -96,7 +98,12 @@ internal sealed partial class OutputWorkbench
         Navigation.Flow.View.IsVisibleChanged += (_, _) => UpdateTimerVisibility();
         Navigation.Flow.View.Loaded += (_, _) => { if (!closed) timer?.Start(); };
         Navigation.FollowEventRequested += () => SelectTab(null);
-        Browser = new TextureBrowser(view.Document, item => Follow(item.ReferencePoint.EngineSlot), OpenPreviewTab, () => Follow(null));
+        Browser = new TextureBrowser(view.Document, item =>
+        {
+            if (inspector?.Opened == true && TextureBrowser.IsImage(item)) OpenChannelCard(item);
+            else Follow(item.ReferencePoint.EngineSlot);
+        }, OpenPreviewTab, () => Follow(null));
+        ConnectStudy();
         Browser.View.IsVisibleChanged += (_, _) => UpdateTimerVisibility();
         Navigation.EventView.IsVisibleChanged += (_, _) => UpdateTimerVisibility();
         Navigation.TimelineView.IsVisibleChanged += (_, _) => UpdateTimerVisibility();
@@ -122,6 +129,7 @@ internal sealed partial class OutputWorkbench
         buttons.Children.Add(MakeButton("帧渲染流程图", "查看整帧阶段、回放纹理和资源交接", ShowFrameFlow));
         buttons.Children.Add(MakeButton("着色器工作区", "打开选中事件的 Shader", () =>
         {
+            if (inspector?.Opened == true) { inspector.OpenShader(); return; }
             ShowShaderWorkspace();
             ShaderWorkspacePanel.OpenCurrent(current?.ReferencePoint.EngineSlot.Stage.Type.ToString().Replace("PIX_PIPELINE_STAGE_", "", StringComparison.Ordinal));
         }));
@@ -163,6 +171,7 @@ internal sealed partial class OutputWorkbench
         view.Loaded += OnLoaded;
         view.Unloaded += OnUnloaded;
         view.Closed += OnClosed;
+        _ = StartResearchSession();
         flowDocuments = ChatDocuments;
         if (flowDocuments != null) flowDocuments.ActiveDocumentChanged += OnFlowDocumentChanged;
         if (view.IsLoaded)
@@ -179,6 +188,7 @@ internal sealed partial class OutputWorkbench
         root?.Children.Remove(chrome);
         root?.Children.Remove(placeholder);
         root?.Children.Remove(fixedCanvas);
+        root?.Children.Remove(studyOverlay);
         root?.Children.Remove(textureControls.Pixel);
         root?.Children.Remove(history);
         if (historySplitter != null)
@@ -204,6 +214,8 @@ internal sealed partial class OutputWorkbench
         Grid.SetRowSpan(fixedCanvas, originalRows);
         AddToGrid(placeholder, 1);
         Grid.SetRowSpan(placeholder, originalRows);
+        AddToGrid(studyOverlay, 1);
+        Grid.SetRowSpan(studyOverlay, originalRows);
         historySplitter = new GridSplitter
         {
             Height = 5, HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -243,6 +255,7 @@ internal sealed partial class OutputWorkbench
             destinationSlot = null;
         }
         ClearCurrentOutput();
+        if (inspector?.Opened == true && activeTab?.Event == null) FollowStudyEvent(next);
         QueueStatusRefresh();
     }
 
@@ -372,6 +385,7 @@ internal sealed partial class OutputWorkbench
     {
         if (item.Resource == null || resourcesEvent != eventId || !available.Contains(item))
             return;
+        HideStudy();
         ShowPreview(item, fixedEvent ? eventId : null, null);
     }
 
@@ -395,6 +409,7 @@ internal sealed partial class OutputWorkbench
     {
         if (ReferenceEquals(tab, activeTab))
             return;
+        HideStudy();
         textureControls.SaveAndClear();
         Browser.CancelPreview();
         activeTab = tab;
@@ -434,6 +449,7 @@ internal sealed partial class OutputWorkbench
 
     private void Follow(PixGpuResourceSlot? slot)
     {
+        HideStudy();
         textureControls.SaveAndClear();
         atFinal = finalPending = false;
         followedSlot = slot;
@@ -449,6 +465,7 @@ internal sealed partial class OutputWorkbench
 
     private void ShowFinal()
     {
+        HideStudy();
         textureControls.SaveAndClear();
         if (activeTab != null) SelectTab(null);
         atFinal = true;
@@ -623,7 +640,7 @@ internal sealed partial class OutputWorkbench
 
         var viewerError = viewer is GraphicsResourceErrorView ? viewer.NotificationMessage : nativeTextureError?.Description ?? nativeTextureError?.Hr.DetailedMessage;
         bool ready = current != null && !waitingForOutput && document.IsAnalysisRunning && viewerError == null;
-        if (ready && textureView != null)
+        if (ready && textureView != null && inspector?.Opened != true)
         {
             var desc = current!.ReferencePoint.EngineDesc;
             ready = textureControls.Update(textureView, new(desc.Id, desc.FormatX), CanvasEvent);
@@ -631,7 +648,8 @@ internal sealed partial class OutputWorkbench
             waitingForOutput = !ready;
         }
         var text = ready ? textureView : null;
-        Navigation.SetResource(ready ? current : null);
+        if (inspector?.Opened == true) Navigation.SetResource(null, inspector.ActiveBinding);
+        else Navigation.SetResource(ready ? current : null);
         pin.IsEnabled = ready && activeTab?.Event == null && current != null && available.Contains(current);
         pixelHistory.IsEnabled = text != null && TextureViewer.GeneratePixelHistoryCommand.CanExecute(text, resourceViewer);
         resourceHistory.IsEnabled = ready && current?.Resource != null;
@@ -639,6 +657,12 @@ internal sealed partial class OutputWorkbench
         resourceHistory.ToolTip = document.IsAnalysisRunning ? "需要当前事件上已绑定的资源" : "PIX 回放就绪后可查询资源历史";
         start.Visibility = document.IsAnalysisRunning || document.AnalysisState == AnalysisState.Starting ? Visibility.Collapsed : Visibility.Visible;
         start.IsEnabled = GpuCaptureCommands.StartAnalysisCommand.CanExecute(false, view);
+        if (inspector?.Opened == true)
+        {
+            pin.IsEnabled = pixelHistory.IsEnabled = resourceHistory.IsEnabled = false;
+            textureControls.SetHidden();
+            return;
+        }
 
         var summary = activeTab?.Event is { } pinnedEvent ? $"固定 · 事件 {pinnedEvent}"
             : activeTab != null ? $"追踪 · 事件 {eventId}"
@@ -799,6 +823,7 @@ internal sealed partial class OutputWorkbench
     private async void OnClosed(object? sender, EventArgs args)
     {
         closed = true;
+        inspector?.Dispose();
         flowWindow?.Close();
         if (flowDocuments != null) flowDocuments.ActiveDocumentChanged -= OnFlowDocumentChanged;
         chatWindow?.Close();
@@ -807,6 +832,7 @@ internal sealed partial class OutputWorkbench
         ShaderWorkspacePanel.Close();
         timer.Stop();
         Navigation.Close();
+        if (researchSession != null) await researchSession.DisposeAsync();
         Browser.CancelPreview();
         WorkbenchHooks.DetachBrowser(view.Document, this);
         view.Loaded -= OnLoaded;

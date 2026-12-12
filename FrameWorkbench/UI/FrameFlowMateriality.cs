@@ -63,6 +63,7 @@ internal sealed partial class EventNavigation
         bool VerifiedComparison(FrameFlowStage stage, FlowSampleComparison c)
         {
             if (c.SourceIndex >= c.Index || string.IsNullOrWhiteSpace(c.Explanation) || c.Explanation.Length > 600 ||
+                !OperationAnchor(c.ShaderAnchor) ||
                 !draft.ShaderText.Values.Any(s => s.Queue == stage.Queue && s.Index == c.Index && !string.IsNullOrWhiteSpace(c.ShaderAnchor) &&
                     s.Code.Contains(c.ShaderAnchor, StringComparison.Ordinal))) return false;
             var pairs = (from src in draft.Texels where Sample(src, c.SourceIndex, c.SourceResourceId, c.SourceSlot)
@@ -98,6 +99,7 @@ internal sealed partial class EventNavigation
                 u.Kind is UsageKind.Write or UsageKind.ReadWrite or UsageKind.Clear);
             string? local = row.Code switch
             {
+                "shader-symbol-only" when !critical.Contains(key) => "已定位入口，局部算法尚待查证。",
                 "output-use" when keyResource && laterWrite && note != null => note.Reason,
                 "output-use" when !keyResource && bound != null && (RecordedWrite(draft, bound) || draft.PixelWrites.ContainsKey(bound)) &&
                     stage.Algorithm?.Outputs.Any(o => Same(o.Fact, bound) && !string.IsNullOrWhiteSpace(o.Purpose)) == true

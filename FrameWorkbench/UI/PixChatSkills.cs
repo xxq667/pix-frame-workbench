@@ -1,9 +1,11 @@
 using System.IO;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace FrameWorkbench;
 
-internal sealed record PixChatSkill(string Id, string Title)
+internal sealed record PixChatSkill(string Id, string Title, string[]? ExternalReferences = null)
 {
     private static readonly Dictionary<string, string> Resources = typeof(PixChatSkill).Assembly.GetManifestResourceNames()
         .Where(name => name.StartsWith("PixSkills/", StringComparison.Ordinal))
@@ -15,6 +17,7 @@ internal sealed record PixChatSkill(string Id, string Title)
     {
         get
         {
+            if (ExternalReferences != null) return ExternalReferences;
             string prefix = $"PixSkills/{Id}/references/";
             return Resources.Keys.Where(name => name.StartsWith(prefix, StringComparison.Ordinal))
                 .Select(name => Path.GetFileNameWithoutExtension(name)).Order(StringComparer.Ordinal).ToArray();
@@ -51,8 +54,53 @@ internal static class PixChatSkills
         new("restore-unreal", "UE 画面还原"),
     ];
 
-    internal static object Catalog() => All.Select(skill => new { id = skill.Id, title = skill.Title, references = skill.References });
+    internal static IEnumerable<PixChatSkill> Available(PixProfile profile)
+    {
+        foreach (var skill in All)
+            if (profile is PixProfile.Full or PixProfile.Legacy ||
+                skill.Id is not ("restore-unreal" or "project-assets" or "shader-workspace"))
+                yield return skill;
+        if (profile is PixProfile.Legacy or PixProfile.Live || ResearchHost.Configured() is not { } host)
+            yield break;
+        var root = new DirectoryInfo(Path.Combine(host.Workspace, ".agents", "skills"));
+        if (!root.Exists || root.Attributes.HasFlag(FileAttributes.ReparsePoint)) yield break;
+        DirectoryInfo[] folders;
+        try { folders = root.GetDirectories("re9-*"); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { yield break; }
+        foreach (var folder in folders.OrderBy(x => x.Name, StringComparer.Ordinal))
+            if (ReadManifest(folder) is { } skill) yield return skill;
+    }
 
-    internal static IEnumerable<PixChatSkill> Selected(string question) => All.Where(skill =>
-        Regex.IsMatch(question, $@"(?<![\w@])@{Regex.Escape(skill.Title)}(?![\w-])"));
+    private static PixChatSkill? ReadManifest(DirectoryInfo folder)
+    {
+        try
+        {
+            var file = new FileInfo(Path.Combine(folder.FullName, "SKILL.md"));
+            if (!file.Exists || file.Length > 96 * 1024 || folder.Attributes.HasFlag(FileAttributes.ReparsePoint)
+                || file.Attributes.HasFlag(FileAttributes.ReparsePoint) || !Regex.IsMatch(folder.Name, @"^re9-[a-z0-9-]{1,60}$"))
+                return null;
+            var rows = File.ReadLines(file.FullName).Take(4).ToArray();
+            if (rows.Length != 4 || rows[0] != "---" || rows[1] != "name: " + folder.Name ||
+                !rows[3].StartsWith("metadata: ", StringComparison.Ordinal)) return null;
+            var header = JsonNode.Parse(rows[3][10..])?["pix"];
+            if (header?["risk"]?.ToString() != "read-only" || header["schema"]?.ToString() != "1" ||
+                header["compatibility"]?.ToString() != "PIX 2611.19 / D3D12" ||
+                header["title"]?.ToString() is not { Length: > 0 and <= 64 } title) return null;
+            var pages = new DirectoryInfo(Path.Combine(folder.FullName, "references"));
+            return new(folder.Name, title, !pages.Exists || pages.Attributes.HasFlag(FileAttributes.ReparsePoint) ? [] :
+                pages.GetFiles("*.md").Select(x => Path.GetFileNameWithoutExtension(x.Name)).Order(StringComparer.Ordinal).ToArray());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+        { return null; }
+    }
+
+    internal static object Catalog(PixProfile profile = PixProfile.Legacy) =>
+        Available(profile).Select(skill => new { id = skill.Id, title = skill.Title, references = skill.References });
+
+    internal static object WorkerScope(PixProfile profile) =>
+        new { allowedSkillIds = Available(profile).Select(skill => skill.Id).ToArray() };
+
+    internal static IEnumerable<PixChatSkill> Selected(string question, PixProfile profile = PixProfile.Legacy) =>
+        Available(profile).Where(skill => Regex.IsMatch(question,
+            $@"(?<![\w@])@(?:{Regex.Escape(skill.Title)}|{Regex.Escape(skill.Id)})(?![\w-])"));
 }

@@ -13,3 +13,4 @@ dist/
 *.zip
 *.pdb
 *WindowsState/
+__pycache__/

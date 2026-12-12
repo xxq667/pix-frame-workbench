@@ -4,16 +4,25 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using FrameWorkbench;
 
-if (args.Length != 1 || !args[0].StartsWith(PixMcpProtocol.PipePrefix, StringComparison.Ordinal)
+var profile = PixProfile.Legacy;
+if (args.Length is < 1 or > 2 || args.Length == 2 &&
+    (!Enum.TryParse(args[1], out profile) || !Enum.IsDefined(profile) || profile == PixProfile.Live)
+    || !args[0].StartsWith(PixMcpProtocol.PipePrefix, StringComparison.Ordinal)
     || !Guid.TryParseExact(args[0][PixMcpProtocol.PipePrefix.Length..], "N", out _))
     return 2;
 
 var utf8 = new UTF8Encoding(false);
 using var input = new StreamReader(Console.OpenStandardInput(), utf8);
 using var output = new StreamWriter(Console.OpenStandardOutput(), utf8) { AutoFlush = true };
-using var pipe = new NamedPipeClientStream(".", args[0], PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-using var pipeReader = new StreamReader(pipe, utf8, leaveOpen: true);
-bool disconnected = false;
+NamedPipeClientStream? pipe = null;
+StreamReader? pipeReader = null;
+void Disconnect()
+{
+    pipeReader?.Dispose();
+    pipe?.Dispose();
+    pipe = null;
+    pipeReader = null;
+}
 
 while (await input.ReadLineAsync() is { } line)
 {
@@ -48,7 +57,7 @@ while (await input.ReadLineAsync() is { } line)
             await Reply(id, new JsonObject());
             break;
         case "tools/list":
-            await Reply(id, PixMcpProtocol.ToolList());
+            await Reply(id, PixMcpProtocol.ToolList(profile));
             break;
         case "tools/call":
             if (request["params"] is not JsonObject parameters || parameters["name"] is not JsonValue toolName
@@ -63,31 +72,33 @@ while (await input.ReadLineAsync() is { } line)
                 await Reply(id, PixMcpProtocol.ToolError("PIX 工具请求超过输入大小限制。"));
                 break;
             }
-            try { PixMcpProtocol.Validate(parameters); }
+            try { PixMcpProtocol.Validate(parameters, profile); }
             catch (ArgumentException ex)
             {
                 await Reply(id, PixMcpProtocol.ToolError(ex.Message));
                 break;
             }
-            if (disconnected)
-            {
-                await Reply(id, PixMcpProtocol.ToolError("PIX 捕获连接已关闭。"));
-                break;
-            }
             try
             {
-                if (!pipe.IsConnected)
+                if (pipe is not { IsConnected: true })
+                {
+                    Disconnect();
+                    pipe = new NamedPipeClientStream(".", args[0], PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                     await pipe.ConnectAsync(3000);
-                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(PixMcpProtocol.IsFlowCall(parameters) ? 190 : 24));
+                    pipeReader = new StreamReader(pipe, utf8, leaveOpen: true);
+                }
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(PixMcpProtocol.ClientTimeout(parameters)));
                 await pipe.WriteAsync(utf8.GetBytes(call + "\n").AsMemory(), timeout.Token);
-                var reply = await pipeReader.ReadLineAsync(timeout.Token);
-                disconnected = reply == null;
-                await Reply(id, reply == null ? PixMcpProtocol.ToolError("PIX 对话已结束。") : JsonNode.Parse(reply));
+                var reply = await pipeReader!.ReadLineAsync(timeout.Token) ?? throw new EndOfStreamException();
+                await Reply(id, JsonNode.Parse(reply));
             }
             catch (Exception ex) when (ex is IOException or TimeoutException or OperationCanceledException or JsonException or InvalidOperationException)
             {
-                disconnected = true;
-                await Reply(id, PixMcpProtocol.ToolError("PIX 捕获连接已关闭或不可用。"));
+                // No transparent resubmission, including when a write may have reached PIX.
+                Disconnect();
+                await Reply(id, PixMcpProtocol.ToolError((ex is TimeoutException or OperationCanceledException
+                    ? "PIX 工具连接超时。" : "PIX 捕获连接已关闭或不可用。") +
+                    "本次没有重发。下一次调用会重新连接，写入状态请先查回执。"));
             }
             break;
         default:
@@ -95,6 +106,7 @@ while (await input.ReadLineAsync() is { } line)
             break;
     }
 }
+Disconnect();
 return 0;
 
 Task Reply(JsonNode? id, JsonNode? result, int code = 0, string? message = null)

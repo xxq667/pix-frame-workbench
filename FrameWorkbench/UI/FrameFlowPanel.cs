@@ -58,6 +58,22 @@ internal sealed partial class FrameFlowPanel
     private Row? scrollingTo;
     private bool auxiliaryExpanded;
     private FrameFlowView mode;
+    private StudyTopicPanel? topicPanel;
+    private Action? showReadingMode;
+    internal bool InTopics => readingView.SelectedIndex == 2;
+    internal void ResumeTopics() { if (InTopics) topicPanel?.Load(); }
+    internal void AddStudyCandidate(StudyJournal book, string name, string text)
+    {
+        if (topicPanel != null) topicPanel.AddCandidate(book, name, text);
+        else book.AddCandidate(name, text);
+    }
+
+    internal void ShowTopics(string? name = null, string? key = null)
+    {
+        if (closed) return;
+        if (!InTopics) readingView.SelectedIndex = 2;
+        if (name != null || key != null) topicPanel?.Load(name, key);
+    }
 
     public DockPanel View { get; } = new() { LastChildFill = true };
 
@@ -138,10 +154,12 @@ internal sealed partial class FrameFlowPanel
         cancelExport.Visibility = Visibility.Collapsed;
         nextMatch = Button("下一处", "跳到下一个命中的阶段", () => FindNext(1));
         var toolbar = new DockPanel { Margin = new(9, 5, 9, 2), LastChildFill = true };
-        readingView.ItemsSource = new[] { "画面流程", "完整技术" };
+        readingView.ItemsSource = new[] { "画面流程", "完整技术", "效果专题" };
         readingView.SelectedIndex = 0;
         readingView.SelectionChanged += (_, _) =>
         {
+            showReadingMode?.Invoke();
+            if (InTopics) return;
             mode = readingView.SelectedIndex == 1 ? FrameFlowView.Full : FrameFlowView.Overview;
             if (syncing || diagram == null) return;
             var selected = (directory.SelectedItem as Row)?.Stage;
@@ -173,6 +191,7 @@ internal sealed partial class FrameFlowPanel
         search.TextChanged += (_, _) => Search();
         View.PreviewKeyDown += (_, e) =>
         {
+            if (InTopics) return;
             if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
             {
                 search.Focus();
@@ -242,7 +261,32 @@ internal sealed partial class FrameFlowPanel
         VirtualizingPanel.SetCacheLength(cards, new VirtualizationCacheLength(0.25));
         Grid.SetColumn(canvas, 1);
         body.Children.Add(canvas);
-        View.Children.Add(body);
+        var readingBody = new Grid();
+        readingBody.Children.Add(body);
+        View.Children.Add(readingBody);
+        showReadingMode = () =>
+        {
+            var visible = InTopics ? Visibility.Collapsed : Visibility.Visible;
+            header.Visibility = body.Visibility = searchField.Visibility = visible;
+            foreach (UIElement child in controls.Children)
+                if (child != readingView && child != editions && child != cancelExport) child.Visibility = visible;
+            if (InTopics)
+            {
+                visibleRequest?.Cancel();
+                if (topicPanel == null)
+                {
+                    topicPanel = new StudyTopicPanel(navigation);
+                    readingBody.Children.Add(topicPanel.View);
+                }
+                topicPanel.View.Visibility = Visibility.Visible;
+                topicPanel.Load();
+            }
+            else if (topicPanel != null)
+            {
+                topicPanel.View.Visibility = Visibility.Collapsed;
+                topicPanel.Suspend();
+            }
+        };
         canvas.SizeChanged += (_, _) => { ResizeCanvas(); QueueViewportUpdate(); };
         cards.Loaded += (_, _) => QueueViewportUpdate();
         cards.Unloaded += (_, _) => { cardScroll = null; cardViewport = null; };
@@ -364,7 +408,7 @@ internal sealed partial class FrameFlowPanel
 
     internal void SetDocument(FrameFlowDocument? next)
     {
-        CancelOperations();
+        CancelOperations(preserveTopic: true);
         diagram = next;
         visibleMedia = Array.Empty<Media>().ToLookup(m => m.Texture);
         previewCache.Clear();
@@ -376,13 +420,15 @@ internal sealed partial class FrameFlowPanel
         operationStatus.Text = "";
         title.Text = next?.Title ?? next?.Name ?? "帧渲染流程图";
         save.IsEnabled = next != null && exportRequest == null;
-        readingView.IsEnabled = next != null;
+        bool topics = InTopics;
+        readingView.IsEnabled = true;
         auxiliaryExpanded = false;
         syncing = true;
-        try { readingView.SelectedIndex = 0; mode = FrameFlowView.Overview; }
+        try { if (!topics) readingView.SelectedIndex = 0; mode = FrameFlowView.Overview; }
         finally { syncing = false; }
         RefreshRows();
         Search(move: false);
+        if (topics) topicPanel?.Load();
     }
 
     internal void RefreshFlowEditions()
@@ -452,6 +498,7 @@ internal sealed partial class FrameFlowPanel
 
     internal void ReplayChanged()
     {
+        ResumeTopics();
         visibleRequest?.Cancel();
         foreach (var pair in previewCache.Where(pair => pair.Value.Image == null).ToArray()) previewCache.Remove(pair.Key);
         foreach (var media in realized.SelectMany(v => v.Media))
@@ -464,12 +511,14 @@ internal sealed partial class FrameFlowPanel
     internal void Close()
     {
         closed = true;
+        topicPanel?.Close();
         contextLifetime.Cancel();
         contextLifetime.Dispose();
     }
 
-    internal void CancelOperations()
+    internal void CancelOperations(bool preserveTopic = false)
     {
+        topicPanel?.Suspend(preserveTopic);
         visibleRequest?.Cancel();
         contextLifetime.Cancel();
         contextLifetime.Dispose();
@@ -587,9 +636,23 @@ internal sealed partial class FrameFlowPanel
         var display = row.Document.Presentation;
         if (row.Arrow) section.Children.Add(FlowArrow());
         if (row.QueueHeader) section.Children.Add(Text($"GPU 队列 {stage.Queue}", 13, bold: true));
-        var content = BuildStageText(row.Document, stage, full, row.Number, () => navigation.GoToFlowStage(row.Document, stage),
-            action => navigation.GoToFlowAction(row.Document, action));
+        FrameworkElement ActionButton(FlowAction step, string title)
+        {
+            var button = Button(title, "定位步骤 · " + EvidenceActionLabel(step),
+                () => navigation.GoToFlowAction(row.Document, step), isLink: true);
+            if ((step.ReplayGlobalId ?? step.GlobalId) != null)
+            {
+                button.ContextMenu = FlowEvidenceMenu(() => navigation.ShareFlowEvidence(row.Document, stage, null));
+                navigation.AppendStudyActions(button.ContextMenu,
+                    () => navigation.IsCurrentFlow(row.Document) ? navigation.FromAction(step, title) : null, true);
+            }
+            return button;
+        }
+        var content = BuildStageText(row.Document, stage, full, row.Number, () => navigation.GoToFlowStage(row.Document, stage), ActionButton);
         content.ContextMenu = FlowEvidenceMenu(() => navigation.ShareFlowEvidence(row.Document, stage, null));
+        if (display.NavigationAction(stage) is { } action)
+            navigation.AppendStudyActions(content.ContextMenu,
+                () => navigation.IsCurrentFlow(row.Document) ? navigation.FromAction(action, stage.Title) : null, true);
         var (main, more) = display.Media(stage);
         var process = BuildFlowProcess(stage);
         if (process != null) content.Children.Add(process);
@@ -641,7 +704,7 @@ internal sealed partial class FrameFlowPanel
         void PopulateTechnical()
         {
             if (technical.Children.Count != 0) return;
-            AddTechnicalText(technical, row.Document, stage, full, finding => navigation.GoToFlowReview(row.Document, finding));
+            AddTechnicalText(technical, row.Document, stage, full, finding => navigation.GoToFlowReview(row.Document, finding), ActionButton);
             AddHandoffs(technical, row.Document, stage, link => navigation.GoToFlowFact(row.Document, link.Producer));
             if (display.EvidenceActions(stage) is { Length: > 0 } proofs)
             {
@@ -665,8 +728,7 @@ internal sealed partial class FrameFlowPanel
                 {
                     if (evidence.Children.Count != 0) return;
                     foreach (var proof in proofs)
-                        evidence.Children.Add(Button(EvidenceActionLabel(proof), "定位原生事件行",
-                            () => navigation.GoToFlowAction(row.Document, proof), isLink: true));
+                        evidence.Children.Add(ActionButton(proof, EvidenceActionLabel(proof)));
                 }
             }
         }
@@ -721,6 +783,8 @@ internal sealed partial class FrameFlowPanel
                 (target, channels) => OpenChannels(row.Document, texture, target, channels),
                 target => OpenVolume(row.Document, texture, target));
             card.ContextMenu = FlowEvidenceMenu(() => navigation.ShareFlowEvidence(row.Document, stage, texture));
+            navigation.AppendStudyActions(card.ContextMenu, () => navigation.IsCurrentFlow(row.Document)
+                ? StudyPlace.At(texture.Fact, texture.Point, row.Document.PublishedRevision) with { Title = texture.Name } : null, true);
             return card;
         }
     }
@@ -814,7 +878,7 @@ internal sealed partial class FrameFlowPanel
         (action.GlobalId is uint id ? $"Global ID {id} · " : "") + $"原生行 {action.Index} · {action.Name}";
 
     private static StackPanel BuildStageText(FrameFlowDocument document, FrameFlowStage stage, bool full, int number,
-        Action? jump = null, Action<FlowAction>? jumpStep = null)
+        Action? jump = null, Func<FlowAction, string, FrameworkElement>? jumpStep = null)
     {
         var stack = new StackPanel();
         var heading = new DockPanel { Margin = new(0, 1, 0, 4) };
@@ -836,7 +900,7 @@ internal sealed partial class FrameFlowPanel
         return stack;
     }
 
-    private static void AddStageAnalysis(StackPanel stack, FrameFlowStage stage, Action<FlowAction>? jumpStep = null)
+    private static void AddStageAnalysis(StackPanel stack, FrameFlowStage stage, Func<FlowAction, string, FrameworkElement>? jumpStep = null)
     {
         if (stage.Algorithm is { } algorithm)
         {
@@ -851,8 +915,7 @@ internal sealed partial class FrameFlowPanel
         }
         foreach (var step in stage.Steps ?? [])
         {
-            var label = jumpStep == null ? (FrameworkElement)Text(step.Title, 13, bold: true) :
-                Button(step.Title, "定位步骤 · " + EvidenceActionLabel(step.Action), () => jumpStep(step.Action), isLink: true);
+            var label = jumpStep?.Invoke(step.Action, step.Title) ?? Text(step.Title, 13, bold: true);
             stack.Children.Add(label);
             stack.Children.Add(Muted(step.Calculation, 13));
         }
@@ -862,12 +925,12 @@ internal sealed partial class FrameFlowPanel
         (document.Review ?? []).Where(f => f.Queue == stage.Queue && f.Index >= stage.First && f.Index <= stage.Last);
 
     private static void AddTechnicalText(StackPanel stack, FrameFlowDocument document, FrameFlowStage stage, bool summaryShown,
-        Action<FrameFlowReview>? visit = null)
+        Action<FrameFlowReview>? visit = null, Func<FlowAction, string, FrameworkElement>? jumpStep = null)
     {
         if (!summaryShown && stage.Technical == null && stage.Steps == null) stack.Children.Add(Text(stage.Summary));
         if (stage.Technical is { Length: > 0 } technical) stack.Children.Add(Text(technical));
         if (!string.IsNullOrWhiteSpace(stage.Caveat)) stack.Children.Add(Text(stage.Caveat));
-        if (!summaryShown) AddStageAnalysis(stack, stage);
+        if (!summaryShown) AddStageAnalysis(stack, stage, jumpStep);
         foreach (var step in stage.Steps ?? [])
             stack.Children.Add(Muted($"{step.Title} · {EvidenceActionLabel(step.Action)}" +
                 (step.Anchor is { Length: > 0 } anchor ? $" · {anchor}" : "")));
@@ -921,7 +984,7 @@ internal sealed partial class FrameFlowPanel
 
     internal void QueueViewportUpdate()
     {
-        if (closed || viewportQueued || !View.IsVisible) return;
+        if (closed || InTopics || viewportQueued || !View.IsVisible) return;
         viewportQueued = true;
         _ = View.Dispatcher.InvokeAsync(() =>
         {
@@ -932,7 +995,7 @@ internal sealed partial class FrameFlowPanel
 
     private void UpdateViewport()
     {
-        if (closed || !View.IsVisible || GetCardViewport() is not { } viewport || !canvas.IsAncestorOf(viewport)) return;
+        if (closed || InTopics || !View.IsVisible || GetCardViewport() is not { } viewport || !canvas.IsAncestorOf(viewport)) return;
         var bounds = new Rect(viewport.RenderSize);
         var visibleCanvas = new Rect(0, 0, canvas.ViewportWidth, canvas.ViewportHeight);
         bounds.Intersect(canvas.TransformToDescendant(viewport).TransformBounds(visibleCanvas));
@@ -960,7 +1023,7 @@ internal sealed partial class FrameFlowPanel
 
     private async void LoadNextPreview()
     {
-        if (closed || !View.IsVisible || !navigation.FlowDocumentActive || viewportQueued ||
+        if (closed || InTopics || !View.IsVisible || !navigation.FlowDocumentActive || viewportQueued ||
             exportRequest != null || interactivePreviewRequests != 0 || visibleRequest != null ||
             diagram is not { } current || !navigation.IsCurrentFlow(current)) return;
         var pending = visibleMedia.FirstOrDefault(group => group.Any(m => m.Painted == null));
